@@ -28,7 +28,7 @@ local GAMES: { GameEntry } = {
 	},
 	{
 		name = "Hood Games",
-		placeIds = { 9825515356, 138014591158268 },
+		placeIds = { 9825515356, 138014591158268, 2788229376, 74600544691853 },
 		run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua"),
 	},
 	{
