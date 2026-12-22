@@ -11,7 +11,7 @@ end
 local GAMES = {
 	[93978595733734] = { name = "Violence District", run = fromUrl("https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua") },
 	[142823291]    = { name = "Murder Mystery 2",  run = fromUrl("https://moondiety.com/loader") },
-	[9825515356]     = { name = "Hood Customs",      run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/HoodCustomsLock.lua") },
+	[9825515356]     = { name = "Hood Customs",      run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua") },
 	[119925538689885]= { name = "Steal or Die",      run = fromUrl("https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua") },
 }
 
@@ -19,7 +19,7 @@ local UNIVERSAL_SCRIPTS = {
 	{ name = "Infinite Yield", desc = "Command admin hub",            run = fromUrl("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source") },
 	{ name = "Hydroxide",      desc = "Upvalue & closure scanner",    run = fromUrl("https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/init.lua") },
 	{ name = "Custom Emotes",  desc = "Custom emote wheel & emotes",  run = fromUrl("https://raw.githubusercontent.com/7yd7/Hub/refs/heads/Branch/GUIS/Emotes.lua") },
-	{ name = "Homo Hub",       desc = "Universal Hub",                run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/HomoHub.lua") },
+	{ name = "Homo Hub",       desc = "Universal Hub",                run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HomoHub.lua") },
 }
 
 local Players = game:GetService("Players")
