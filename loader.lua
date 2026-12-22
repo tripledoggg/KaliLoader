@@ -1,3 +1,5 @@
+--// i dont care if you use the source code / launcher but at least credit me
+print("i dont care if you use the source code / launcher but at least credit me")
 local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
 
 local function fromUrl(url: string)
