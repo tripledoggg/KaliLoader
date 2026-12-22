@@ -1,4 +1,4 @@
-test for loader needed soon
+loader is working and all scripts function as intended so far 12/22/2026
 
   ________                              
  /  _____/_____    _____   ____   ______
@@ -8,4 +8,5 @@ test for loader needed soon
         \/     \/      \/     \/     \/ 
 
 
-Working on adding aimlock to MORE da hood clones such as. da hood / des hood / dhz 
+added aimlock for more hood games
+discovering big games users may want cheats for
