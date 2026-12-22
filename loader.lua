@@ -1,0 +1,406 @@
+local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
+
+local function fromUrl(url: string)
+	return function()
+		loadstring(game:HttpGet(url))()
+	end
+end
+
+local GAMES = {
+	[93978595733734] = { name = "Violence District", run = fromUrl("https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua") },
+	[142823291]    = { name = "Murder Mystery 2",  run = fromUrl("https://moondiety.com/loader") },
+	[9825515356]     = { name = "Hood Customs",      run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/HoodCustomsLock.lua") },
+	[119925538689885]= { name = "Steal or Die",      run = fromUrl("https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua") },
+}
+
+local UNIVERSAL_SCRIPTS = {
+	{ name = "Infinite Yield", desc = "Command admin hub",            run = fromUrl("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source") },
+	{ name = "Hydroxide",      desc = "Upvalue & closure scanner",    run = fromUrl("https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/init.lua") },
+	{ name = "Custom Emotes",  desc = "Custom emote wheel & emotes",  run = fromUrl("https://raw.githubusercontent.com/7yd7/Hub/refs/heads/Branch/GUIS/Emotes.lua") },
+	{ name = "Homo Hub",       desc = "Universal Hub",                run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/HomoHub.lua") },
+}
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+
+local THEME = {
+	CardBg = Color3.fromRGB(22, 24, 30),
+	RowBg = Color3.fromRGB(30, 33, 41),
+	Border = Color3.fromRGB(255, 110, 60),
+	Accent = Color3.fromRGB(255, 110, 60),
+	AccentText = Color3.fromRGB(20, 21, 25),
+	SecondaryBg = Color3.fromRGB(42, 46, 56),
+	Text = Color3.fromRGB(240, 242, 248),
+	Muted = Color3.fromRGB(195, 200, 214),
+	Success = Color3.fromRGB(67, 181, 129),
+}
+
+local function getGuiParent()
+	local ok, parent = pcall(function()
+		return gethui and gethui() or CoreGui
+	end)
+	return (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function copyClipboard(text: string): boolean
+	local fn = setclipboard or toclipboard or set_clipboard
+	if type(fn) ~= "function" then
+		return false
+	end
+	return pcall(fn, text)
+end
+
+local function runSafe(fn: () -> (), onDone: ((boolean) -> ())?)
+	task.defer(function()
+		local ok, err = pcall(fn)
+		if not ok then
+			warn("[ego's launcher] Execution error:", err)
+		end
+		if onDone then
+			onDone(ok)
+		end
+	end)
+end
+
+local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
+	local dragging, activeInput = false, nil
+	local dragStart, startPos = Vector2.zero, frame.Position
+
+	local c1 = handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+	local c2 = UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	local c3 = handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			activeInput = input
+		end
+	end)
+	local c4 = UserInputService.InputChanged:Connect(function(input)
+		if input == activeInput and dragging then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+
+	gui.Destroying:Connect(function()
+		c1:Disconnect()
+		c2:Disconnect()
+		c3:Disconnect()
+		c4:Disconnect()
+	end)
+end
+
+local function makeLabel(parent: Instance, props: { [string]: any })
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.Code
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextYAlignment = Enum.TextYAlignment.Top
+	for k, v in pairs(props) do
+		lbl[k] = v
+	end
+	lbl.Parent = parent
+	return lbl
+end
+
+local function makeButton(parent: Instance, text: string, bg: Color3, fg: Color3, size: UDim2, pos: UDim2, border: boolean?)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = bg
+	btn.BorderSizePixel = border and 1 or 0
+	btn.BorderColor3 = THEME.Border
+	btn.Text = text
+	btn.TextColor3 = fg
+	btn.Font = Enum.Font.Code
+	btn.TextSize = 13
+	btn.AutoButtonColor = false
+	btn.Parent = parent
+	return btn
+end
+
+local function showCloseConfirm(gui: ScreenGui, frame: Frame)
+	if frame:FindFirstChild("CloseOverlay") then
+		return
+	end
+
+	local overlay = Instance.new("Frame")
+	overlay.Name = "CloseOverlay"
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = THEME.CardBg
+	overlay.BorderColor3 = THEME.Border
+	overlay.BorderSizePixel = 1
+	overlay.ZIndex = 20
+	overlay.Parent = frame
+
+	makeLabel(overlay, { Size = UDim2.new(1, -20, 0, 24), Position = UDim2.fromOffset(10, 12), Text = "ego's launcher // close", TextColor3 = THEME.Text, TextSize = 14, ZIndex = 21 })
+	makeLabel(overlay, { Size = UDim2.new(1, -20, 0, 56), Position = UDim2.fromOffset(10, 46), Text = "Are you sure you want to close the loader?", TextColor3 = THEME.Muted, TextSize = 12, TextWrapped = true, ZIndex = 21 })
+
+	local yesBtn, noBtn
+	local function syncButtons()
+		local y = frame.AbsoluteSize.Y - 46
+		yesBtn.Position = UDim2.fromOffset(12, y)
+		noBtn.Position = UDim2.new(0.5, 6, 0, y)
+	end
+
+	yesBtn = makeButton(overlay, "Yes", THEME.Accent, THEME.AccentText, UDim2.new(0.5, -18, 0, 32), UDim2.fromOffset(12, 0))
+	noBtn = makeButton(overlay, "No", THEME.SecondaryBg, THEME.Text, UDim2.new(0.5, -18, 0, 32), UDim2.new(0.5, 6, 0, 0))
+	yesBtn.ZIndex, noBtn.ZIndex = 21, 21
+	syncButtons()
+
+	frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if overlay.Parent then
+			syncButtons()
+		end
+	end)
+
+	yesBtn.MouseButton1Click:Connect(function() gui:Destroy() end)
+	noBtn.MouseButton1Click:Connect(function() overlay:Destroy() end)
+end
+
+local function createCard(gui: ScreenGui, tag: string, width: number, height: number)
+	for _, child in ipairs(gui:GetChildren()) do
+		child:Destroy()
+	end
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromOffset(width, height)
+	frame.Position = UDim2.new(0.5, -math.floor(width / 2), 0.5, -math.floor(height / 2))
+	frame.BackgroundColor3 = THEME.CardBg
+	frame.BorderColor3 = THEME.Border
+	frame.BorderSizePixel = 1
+	frame.Active = true
+	frame.Parent = gui
+
+	local dragBar = Instance.new("TextButton")
+	dragBar.Size = UDim2.new(1, -124, 0, 34)
+	dragBar.BackgroundTransparency = 1
+	dragBar.Text = ""
+	dragBar.AutoButtonColor = false
+	dragBar.Parent = frame
+
+	makeLabel(dragBar, { Size = UDim2.new(1, -10, 0, 24), Position = UDim2.fromOffset(10, 10), Text = "ego's launcher", TextColor3 = THEME.Text, TextSize = 14 })
+
+	local badge = makeLabel(frame, {
+		Size = UDim2.fromOffset(82, 20),
+		Position = UDim2.new(1, -118, 0, 12),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = THEME.SecondaryBg,
+		BorderColor3 = THEME.Border,
+		BorderSizePixel = 1,
+		Text = tag,
+		TextColor3 = THEME.Border,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+	badge.Name = "Tag"
+
+	local closeX = makeButton(frame, "X", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(22, 20), UDim2.new(1, -30, 0, 12), true)
+	closeX.TextSize = 12
+	closeX.MouseButton1Click:Connect(function()
+		showCloseConfirm(gui, frame)
+	end)
+
+	attachDrag(gui, dragBar, frame)
+	return frame
+end
+
+local openConfirm, openUnsupported, openUniversalPrompt, openUniversalBrowser, openDiscordPrompt
+
+openDiscordPrompt = function(gui: ScreenGui, backFn: () -> ())
+	local width, height = 340, 192
+	local frame = createCard(gui, "discord", width, height)
+
+	makeLabel(frame, {
+		Size = UDim2.new(1, -20, 0, 80),
+		Position = UDim2.fromOffset(10, 42),
+		Text = "Would you like to join our Discord server?\n\n" .. DISCORD_INVITE,
+		TextColor3 = THEME.Muted,
+		TextSize = 12,
+		TextWrapped = true,
+	})
+
+	local yesBtn = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.fromOffset(100, 30), UDim2.fromOffset(12, height - 44))
+	local noBtn  = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(100, 30), UDim2.fromOffset(120, height - 44))
+	local backBtn = makeButton(frame, "Back", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(92, 30), UDim2.fromOffset(228, height - 44))
+
+	yesBtn.MouseButton1Click:Connect(function()
+		local copied = copyClipboard(DISCORD_INVITE)
+		yesBtn.Text = copied and "Copied!" or DISCORD_INVITE
+		yesBtn.TextColor3 = THEME.Text
+		TweenService:Create(yesBtn, TweenInfo.new(0.15), { BackgroundColor3 = THEME.Success }):Play()
+		task.delay(2, function()
+			if yesBtn.Parent then
+				yesBtn.Text = "Yes"
+				yesBtn.TextColor3 = THEME.AccentText
+				TweenService:Create(yesBtn, TweenInfo.new(0.15), { BackgroundColor3 = THEME.Accent }):Play()
+			end
+		end)
+	end)
+
+	noBtn.MouseButton1Click:Connect(backFn)
+	backBtn.MouseButton1Click:Connect(backFn)
+end
+
+openUniversalBrowser = function(gui: ScreenGui, backFn: () -> ())
+	local width, height = 360, 280
+	local frame = createCard(gui, "universal", width, height)
+
+	makeLabel(frame, { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(10, 38), Text = "Click a script to run (browser stays open):", TextColor3 = THEME.Muted, TextSize = 12 })
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Size = UDim2.new(1, -20, 1, -114)
+	scroll.Position = UDim2.fromOffset(10, 62)
+	scroll.BackgroundColor3 = THEME.RowBg
+	scroll.BorderColor3 = THEME.SecondaryBg
+	scroll.BorderSizePixel = 1
+	scroll.ScrollBarThickness = 4
+	scroll.CanvasSize = UDim2.fromOffset(0, 0)
+	scroll.Parent = frame
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 6)
+	layout.Parent = scroll
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6), UDim.new(0, 6), UDim.new(0, 6)
+	pad.Parent = scroll
+
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		scroll.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + 12)
+	end)
+
+	for _, item in ipairs(UNIVERSAL_SCRIPTS) do
+		local row = makeButton(scroll, "", THEME.CardBg, THEME.Text, UDim2.new(1, 0, 0, 44), UDim2.new(), true)
+		row.BorderColor3 = THEME.SecondaryBg
+
+		makeLabel(row, { Size = UDim2.new(1, -100, 0, 20), Position = UDim2.fromOffset(8, 3), Text = item.name, TextColor3 = THEME.Accent, TextSize = 13 })
+		makeLabel(row, { Size = UDim2.new(1, -100, 0, 18), Position = UDim2.fromOffset(8, 22), Text = item.desc or "Universal loadstring", TextColor3 = THEME.Muted, TextSize = 11 })
+
+		local status = makeLabel(row, { Size = UDim2.fromOffset(84, 20), Position = UDim2.new(1, -90, 0, 12), Text = "RUN", TextColor3 = THEME.Text, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right })
+
+		local busy = false
+		row.MouseEnter:Connect(function() if not busy then row.BorderColor3 = THEME.Border end end)
+		row.MouseLeave:Connect(function() if not busy then row.BorderColor3 = THEME.SecondaryBg end end)
+
+		row.MouseButton1Click:Connect(function()
+			if busy then return end
+			busy = true
+			status.Text = "RUNNING"
+			status.TextColor3 = THEME.Accent
+
+			runSafe(item.run, function(ok)
+				if not status.Parent then return end
+				status.Text = ok and "LOADED" or "ERROR"
+				status.TextColor3 = ok and THEME.Success or THEME.Border
+				task.delay(2, function()
+					if status.Parent then
+						status.Text = "RUN"
+						status.TextColor3 = THEME.Text
+						row.BorderColor3 = THEME.SecondaryBg
+						busy = false
+					end
+				end)
+			end)
+		end)
+	end
+
+	local backBtn = makeButton(frame, "Back", THEME.SecondaryBg, THEME.Text, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, height - 42))
+	backBtn.MouseButton1Click:Connect(backFn)
+end
+
+openUniversalPrompt = function(gui: ScreenGui, backFn: () -> ())
+	local width, height = 340, 188
+	local frame = createCard(gui, "universal", width, height)
+
+	makeLabel(frame, { Size = UDim2.new(1, -20, 0, 74), Position = UDim2.fromOffset(10, 42), Text = "Would you like to explore universal scripts that work across games?", TextColor3 = THEME.Muted, TextSize = 12, TextWrapped = true })
+
+	local yesBtn = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.fromOffset(100, 30), UDim2.fromOffset(12, height - 44))
+	local noBtn  = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(100, 30), UDim2.fromOffset(120, height - 44))
+	local backBtn = makeButton(frame, "Back", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(92, 30), UDim2.fromOffset(228, height - 44))
+
+	yesBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openUniversalPrompt(gui, backFn) end) end)
+	noBtn.MouseButton1Click:Connect(function() showCloseConfirm(gui, frame) end)
+	backBtn.MouseButton1Click:Connect(backFn)
+end
+
+openUnsupported = function(gui: ScreenGui)
+	local width, height = 340, 224
+	local frame = createCard(gui, "unsupported", width, height)
+
+	makeLabel(frame, {
+		Size = UDim2.new(1, -20, 0, 102),
+		Position = UDim2.fromOffset(10, 42),
+		Text = "This game is not supported. You can ask for support in our Discord (may also be a subplace ID).\n\nExplore universal scripts?",
+		TextColor3 = THEME.Muted,
+		TextSize = 12,
+		TextWrapped = true,
+	})
+
+	local uniBtn   = makeButton(frame, "Universal", THEME.Accent, THEME.AccentText, UDim2.fromOffset(100, 30), UDim2.fromOffset(12, height - 44))
+	local discBtn  = makeButton(frame, "Discord", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(108, 30), UDim2.fromOffset(118, height - 44))
+	local closeBtn = makeButton(frame, "Close", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(82, 30), UDim2.fromOffset(232, height - 44))
+
+	uniBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openUnsupported(gui) end) end)
+	closeBtn.MouseButton1Click:Connect(function() showCloseConfirm(gui, frame) end)
+	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openUnsupported(gui) end) end)
+end
+
+openConfirm = function(gui: ScreenGui, gameName: string, loaderFn: () -> ())
+	local width, height = 340, 236
+	local frame = createCard(gui, "supported", width, height)
+
+	makeLabel(frame, {
+		Size = UDim2.new(1, -20, 0, 114),
+		Position = UDim2.fromOffset(10, 42),
+		Text = string.format("Are you sure you want to execute for the game (%s)?\n\nCompiler only; third-party scripts may be detected.\n\nExplore universal scripts?", gameName),
+		TextColor3 = THEME.Muted,
+		TextSize = 12,
+		TextWrapped = true,
+	})
+
+	local yesBtn  = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.fromOffset(74, 30), UDim2.fromOffset(12, height - 44))
+	local noBtn   = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(64, 30), UDim2.fromOffset(92, height - 44))
+	local discBtn = makeButton(frame, "Discord", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(76, 30), UDim2.fromOffset(162, height - 44))
+	local uniBtn  = makeButton(frame, "Universal", THEME.SecondaryBg, THEME.Border, UDim2.fromOffset(84, 30), UDim2.fromOffset(244, height - 44), true)
+
+	yesBtn.MouseButton1Click:Connect(function()
+		gui:Destroy()
+		runSafe(loaderFn)
+	end)
+	noBtn.MouseButton1Click:Connect(function() openUniversalPrompt(gui, function() openConfirm(gui, gameName, loaderFn) end) end)
+	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openConfirm(gui, gameName, loaderFn) end) end)
+	uniBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openConfirm(gui, gameName, loaderFn) end) end)
+end
+
+local parent = getGuiParent()
+local old = parent:FindFirstChild("HomoHubLoaderUI")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "HomoHubLoaderUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = parent
+
+local entry = GAMES[game.PlaceId]
+if type(entry) == "table" and type(entry.run) == "function" then
+	local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
+	openConfirm(gui, gameName, entry.run)
+else
+	openUnsupported(gui)
+end
