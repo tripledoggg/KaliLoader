@@ -14,13 +14,6 @@ local LOCK_KEY = Enum.KeyCode.C
 local TARGET_PART = "Head"
 local MAX_DISTANCE = 500
 
-local function getGuiParent()
-	local ok, parent = pcall(function()
-		return gethui and gethui() or CoreGui
-	end)
-	return (ok and parent) or player:WaitForChild("PlayerGui")
-end
-
 local THEME = {
 	CardBg = Color3.fromRGB(22, 24, 30),
 	Border = Color3.fromRGB(255, 110, 60),
@@ -30,8 +23,50 @@ local THEME = {
 	Success = Color3.fromRGB(67, 181, 129),
 }
 
+local function getGuiParent()
+	local candidates = {}
+
+	if type(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and typeof(hui) == "Instance" then
+			table.insert(candidates, hui)
+		end
+	end
+
+	table.insert(candidates, CoreGui)
+
+	if player then
+		local ok, pg = pcall(function()
+			return player:WaitForChild("PlayerGui", 3)
+		end)
+		if ok and pg then
+			table.insert(candidates, pg)
+		end
+	end
+
+	for _, candidate in ipairs(candidates) do
+		local testGui = Instance.new("ScreenGui")
+		testGui.Name = "__AimlockParentTest"
+		testGui.Enabled = false
+		local ok = pcall(function()
+			testGui.Parent = candidate
+		end)
+		testGui:Destroy()
+		if ok then
+			return candidate
+		end
+	end
+
+	return nil
+end
+
 local function createStatusUi()
 	local parent = getGuiParent()
+	if not parent then
+		warn("[aimlock] No valid GUI parent found.")
+		return nil, function() end
+	end
+
 	local existing = parent:FindFirstChild("AimlockStatusUI")
 	if existing then
 		existing:Destroy()
@@ -39,10 +74,20 @@ local function createStatusUi()
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "AimlockStatusUI"
+	gui.Enabled = true
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 998
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 2147483647
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = parent
+
+	local ok = pcall(function()
+		gui.Parent = parent
+	end)
+	if not ok then
+		warn("[aimlock] Failed to parent AimlockStatusUI.")
+		gui:Destroy()
+		return nil, function() end
+	end
 
 	local card = Instance.new("Frame")
 	card.Size = UDim2.fromOffset(190, 78)
@@ -179,7 +224,9 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
-statusGui.Destroying:Connect(function()
-	locked = false
-	target = nil
-end)
+if statusGui then
+	statusGui.Destroying:Connect(function()
+		locked = false
+		target = nil
+	end)
+end
