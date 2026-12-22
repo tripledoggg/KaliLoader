@@ -1,0 +1,20 @@
+{
+		name = "Violence District",
+		placeIds = { 93978595733734 },
+		run = fromUrl("https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua"),
+	},
+	{
+		name = "Murder Mystery 2",
+		placeIds = { 142823291 },
+		run = fromUrl("https://moondiety.com/loader"),
+	},
+	{
+		name = "Hood Games",
+		placeIds = { 9825515356, 138014591158268, 2788229376, 74600544691853 },
+		run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua"),
+	},
+	{
+		name = "Steal or Die",
+		placeIds = { 119925538689885 },
+		run = fromUrl("https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua"),
+}
