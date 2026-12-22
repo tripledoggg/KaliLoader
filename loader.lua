@@ -8,12 +8,61 @@ local function fromUrl(url: string)
 	end
 end
 
-local GAMES = {
-	[93978595733734] = { name = "Violence District", run = fromUrl("https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua") },
-	[142823291]    = { name = "Murder Mystery 2",  run = fromUrl("https://moondiety.com/loader") },
-	[9825515356]     = { name = "Hood Customs",      run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua") },
-	[119925538689885]= { name = "Steal or Die",      run = fromUrl("https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua") },
+type GameEntry = {
+	name: string,
+	placeIds: { number }?,
+	universeIds: { number }?,
+	run: () -> (),
 }
+
+local GAMES: { GameEntry } = {
+	{
+		name = "Violence District",
+		placeIds = { 93978595733734 },
+		run = fromUrl("https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua"),
+	},
+	{
+		name = "Murder Mystery 2",
+		placeIds = { 142823291 },
+		run = fromUrl("https://moondiety.com/loader"),
+	},
+	{
+		name = "Hood Games",
+		placeIds = { 9825515356, 138014591158268 },
+		run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua"),
+	},
+	{
+		name = "Steal or Die",
+		placeIds = { 119925538689885 },
+		run = fromUrl("https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua"),
+	},
+}
+
+local function findGameEntry(placeId: number, universeId: number): (GameEntry?, string?)
+	for _, entry in ipairs(GAMES) do
+		if type(entry.run) == "function" and type(entry.placeIds) == "table" then
+			for _, id in ipairs(entry.placeIds) do
+				if id == placeId then
+					return entry, "place"
+				end
+			end
+		end
+	end
+
+	if universeId > 0 then
+		for _, entry in ipairs(GAMES) do
+			if type(entry.run) == "function" and type(entry.universeIds) == "table" then
+				for _, id in ipairs(entry.universeIds) do
+					if id == universeId then
+						return entry, "universe"
+					end
+				end
+			end
+		end
+	end
+
+	return nil, nil
+end
 
 local UNIVERSAL_SCRIPTS = {
 	{ name = "Infinite Yield", desc = "Command admin hub",            run = fromUrl("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source") },
@@ -84,7 +133,7 @@ local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
 			dragging = false
 		end
 	end)
-	local c3 = handle.InputChanged:Connect(function(input)
+	local c3 = UserInputService.InputChanged:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			activeInput = input
 		end
@@ -346,7 +395,7 @@ openUnsupported = function(gui: ScreenGui)
 	makeLabel(frame, {
 		Size = UDim2.new(1, -20, 0, 102),
 		Position = UDim2.fromOffset(10, 42),
-		Text = "This game is not supported. You can ask for support in our Discord (may also be a subplace ID).\n\nExplore universal scripts?",
+		Text = string.format("This game is not supported (PlaceId: %d). Ask for support in our Discord.\n\nExplore universal scripts?", game.PlaceId),
 		TextColor3 = THEME.Muted,
 		TextSize = 12,
 		TextWrapped = true,
@@ -361,14 +410,15 @@ openUnsupported = function(gui: ScreenGui)
 	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openUnsupported(gui) end) end)
 end
 
-openConfirm = function(gui: ScreenGui, gameName: string, loaderFn: () -> ())
+openConfirm = function(gui: ScreenGui, gameName: string, matchKind: string?, loaderFn: () -> ())
 	local width, height = 340, 236
 	local frame = createCard(gui, "supported", width, height)
 
+	local matchNote = matchKind == "universe" and " (matched via Universe/Clone ID)" or ""
 	makeLabel(frame, {
 		Size = UDim2.new(1, -20, 0, 114),
 		Position = UDim2.fromOffset(10, 42),
-		Text = string.format("Are you sure you want to execute for the game (%s)?\n\nCompiler only; third-party scripts may be detected.\n\nExplore universal scripts?", gameName),
+		Text = string.format("Are you sure you want to execute for the game (%s)%s?\n\nCompiler only; third-party scripts may be detected.\n\nExplore universal scripts?", gameName, matchNote),
 		TextColor3 = THEME.Muted,
 		TextSize = 12,
 		TextWrapped = true,
@@ -383,9 +433,9 @@ openConfirm = function(gui: ScreenGui, gameName: string, loaderFn: () -> ())
 		gui:Destroy()
 		runSafe(loaderFn)
 	end)
-	noBtn.MouseButton1Click:Connect(function() openUniversalPrompt(gui, function() openConfirm(gui, gameName, loaderFn) end) end)
-	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openConfirm(gui, gameName, loaderFn) end) end)
-	uniBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openConfirm(gui, gameName, loaderFn) end) end)
+	noBtn.MouseButton1Click:Connect(function() openUniversalPrompt(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
+	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
+	uniBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
 end
 
 local parent = getGuiParent()
@@ -399,10 +449,10 @@ gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = parent
 
-local entry = GAMES[game.PlaceId]
-if type(entry) == "table" and type(entry.run) == "function" then
+local entry, matchKind = findGameEntry(game.PlaceId, game.GameId)
+if entry then
 	local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
-	openConfirm(gui, gameName, entry.run)
+	openConfirm(gui, gameName, matchKind, entry.run)
 else
 	openUnsupported(gui)
 end
