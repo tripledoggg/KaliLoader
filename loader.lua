@@ -31,25 +31,7 @@ local FALLBACK_GAMES: { GameEntry } = {
 		placeIds = { 93978595733734 },
 		universeIds = {},
 		scriptUrl = "https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua",
-	},
-	{
-		name = "Murder Mystery 2",
-		placeIds = { 142823291 },
-		universeIds = {},
-		scriptUrl = "https://moondiety.com/loader",
-	},
-	{
-		name = "Hood Games",
-		placeIds = { 9825515356, 138014591158268, 2788229376, 74600544691853 },
-		universeIds = {},
-		scriptUrl = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua",
-	},
-	{
-		name = "Steal or Die",
-		placeIds = { 119925538689885 },
-		universeIds = {},
-		scriptUrl = "https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua",
-	},
+	}
 }
 
 local function normalizeGames(rawList: any): { GameEntry }
