@@ -1,6 +1,15 @@
 --// i dont care if you use the source code / launcher but at least credit me
 print("i dont care if you use the source code / launcher but at least credit me")
 local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
+local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
 
 local function fromUrl(url: string)
 	return function()
@@ -12,37 +21,103 @@ type GameEntry = {
 	name: string,
 	placeIds: { number }?,
 	universeIds: { number }?,
-	run: () -> (),
+	scriptUrl: string?,
+	run: (() -> ())?,
 }
 
-local GAMES: { GameEntry } = {
+local FALLBACK_GAMES: { GameEntry } = {
 	{
 		name = "Violence District",
 		placeIds = { 93978595733734 },
-		run = fromUrl("https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua"),
+		universeIds = {},
+		scriptUrl = "https://raw.githubusercontent.com/lixxWW/ViolenceDistrict/refs/heads/main/ViolenceDistrict.lua",
 	},
 	{
 		name = "Murder Mystery 2",
 		placeIds = { 142823291 },
-		run = fromUrl("https://moondiety.com/loader"),
+		universeIds = {},
+		scriptUrl = "https://moondiety.com/loader",
 	},
 	{
 		name = "Hood Games",
 		placeIds = { 9825515356, 138014591158268, 2788229376, 74600544691853 },
-		run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua"),
+		universeIds = {},
+		scriptUrl = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua",
 	},
 	{
 		name = "Steal or Die",
 		placeIds = { 119925538689885 },
-		run = fromUrl("https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua"),
+		universeIds = {},
+		scriptUrl = "https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua",
 	},
 }
 
+local function normalizeGames(rawList: any): { GameEntry }
+	if type(rawList) ~= "table" then
+		return {}
+	end
+
+	local source = if type(rawList.games) == "table" then rawList.games else rawList
+	local normalized: { GameEntry } = {}
+
+	for _, item in ipairs(source) do
+		if type(item) == "table" and type(item.scriptUrl) == "string" and item.scriptUrl ~= "" then
+			table.insert(normalized, {
+				name = if type(item.name) == "string" and item.name ~= "" then item.name else "Unknown Game",
+				placeIds = if type(item.placeIds) == "table" then item.placeIds else {},
+				universeIds = if type(item.universeIds) == "table" then item.universeIds else {},
+				scriptUrl = item.scriptUrl,
+				run = fromUrl(item.scriptUrl),
+			})
+		end
+	end
+
+	return normalized
+end
+
+local function loadGames(): { GameEntry }
+	local ok, body = pcall(function()
+		return game:HttpGet(GAMES_JSON_URL)
+	end)
+	if not ok or type(body) ~= "string" or body == "" then
+		warn("[ego's launcher] Failed to fetch games.json; using fallback list.")
+		return normalizeGames(FALLBACK_GAMES)
+	end
+
+	local decodedOk, decoded = pcall(function()
+		return HttpService:JSONDecode(body)
+	end)
+	if not decodedOk then
+		warn("[ego's launcher] Failed to decode games.json:", decoded)
+		return normalizeGames(FALLBACK_GAMES)
+	end
+
+	local parsed = normalizeGames(decoded)
+	if #parsed == 0 then
+		warn("[ego's launcher] games.json had no valid entries; using fallback list.")
+		return normalizeGames(FALLBACK_GAMES)
+	end
+
+	return parsed
+end
+
+local GAMES = loadGames()
+
+local function getRunner(entry: GameEntry): (() -> ())?
+	if type(entry.run) == "function" then
+		return entry.run
+	end
+	if type(entry.scriptUrl) == "string" and entry.scriptUrl ~= "" then
+		return fromUrl(entry.scriptUrl)
+	end
+	return nil
+end
+
 local function findGameEntry(placeId: number, universeId: number): (GameEntry?, string?)
 	for _, entry in ipairs(GAMES) do
-		if type(entry.run) == "function" and type(entry.placeIds) == "table" then
+		if getRunner(entry) and type(entry.placeIds) == "table" then
 			for _, id in ipairs(entry.placeIds) do
-				if id == placeId then
+				if tonumber(id) == placeId then
 					return entry, "place"
 				end
 			end
@@ -51,9 +126,9 @@ local function findGameEntry(placeId: number, universeId: number): (GameEntry?, 
 
 	if universeId > 0 then
 		for _, entry in ipairs(GAMES) do
-			if type(entry.run) == "function" and type(entry.universeIds) == "table" then
+			if getRunner(entry) and type(entry.universeIds) == "table" then
 				for _, id in ipairs(entry.universeIds) do
-					if id == universeId then
+					if tonumber(id) == universeId then
 						return entry, "universe"
 					end
 				end
@@ -70,13 +145,6 @@ local UNIVERSAL_SCRIPTS = {
 	{ name = "Custom Emotes",  desc = "Custom emote wheel & emotes",  run = fromUrl("https://raw.githubusercontent.com/7yd7/Hub/refs/heads/Branch/GUIS/Emotes.lua") },
 	{ name = "Homo Hub",       desc = "Universal Hub",                run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HomoHub.lua") },
 }
-
-local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-
-local LocalPlayer = Players.LocalPlayer
 
 local THEME = {
 	CardBg = Color3.fromRGB(22, 24, 30),
@@ -122,19 +190,19 @@ local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
 	local dragStart, startPos = Vector2.zero, frame.Position
 
 	local c1 = handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
 			dragging = true
 			dragStart = input.Position
 			startPos = frame.Position
 		end
 	end)
 	local c2 = UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
 			dragging = false
 		end
 	end)
 	local c3 = UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
 			activeInput = input
 		end
 	end)
@@ -414,7 +482,7 @@ openConfirm = function(gui: ScreenGui, gameName: string, matchKind: string?, loa
 	local width, height = 340, 236
 	local frame = createCard(gui, "supported", width, height)
 
-	local matchNote = matchKind == "universe" and " (matched via Universe/Clone ID)" or ""
+	local matchNote = if matchKind == "universe" then " (matched via Universe/Clone ID)" else ""
 	makeLabel(frame, {
 		Size = UDim2.new(1, -20, 0, 114),
 		Position = UDim2.fromOffset(10, 42),
@@ -451,8 +519,13 @@ gui.Parent = parent
 
 local entry, matchKind = findGameEntry(game.PlaceId, game.GameId)
 if entry then
-	local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
-	openConfirm(gui, gameName, matchKind, entry.run)
+	local runner = getRunner(entry)
+	if runner then
+		local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
+		openConfirm(gui, gameName, matchKind, runner)
+	else
+		openUnsupported(gui)
+	end
 else
 	openUnsupported(gui)
 end
