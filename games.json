@@ -23,6 +23,12 @@
       "placeIds": [119925538689885],
       "universeIds": [],
       "scriptUrl": "https://raw.githubusercontent.com/Simon12323/steal-or-die/refs/heads/main/Noname_Simons_Hub.lua"
+    },
+    {
+      "name": "Brookhaven",
+      "placeIds": [4924922222],
+      "universeIds": [1686885941],
+      "scriptUrl": "https://moondiety.com/loader"
     }
   ]
 }
