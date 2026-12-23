@@ -4,6 +4,7 @@
 > Made by **@ego** after realizing 30+ separate script tabs get cluttered and make it hard to find the right game.  
 > Join our Discord (link in the script source code) and open a ticket if you want a new game added to the launcher.  
 > Our Discord includes our other scripts and more information about us.
+> this is made so you can just jump into a game run a single script for your games and instantly get a script related
 
 ---
 
@@ -19,5 +20,6 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoade
 
 ## Updates
 
+- made KaliLoader public for others to use
 - Added new games.
 - Working on a `games list.txt` file so you can easily see what games are supported.
