@@ -4,3 +4,5 @@ discovering big games users may want cheats for
 completely reworked HoodCustoms AimLock to perform better (and added targetting) in case you get into beef and want specific esp / tracers on a person
 attempted a fix for tracer and esp sitting above the player (unsure if it works yet)
 made discord invite code easier to find (hopefully we get more members)
+
+OBFUSCATED SPECIFIC FEATURES TO PREVENT SENSITIVE LOSS OF INFORMATION
