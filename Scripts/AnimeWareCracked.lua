@@ -119,10 +119,20 @@ else
 		Duration = 5,
 	})
 end
-StarterGui:SetCore("SendNotification", {
-	Title = "cracked by ego",
-	Text = "thanks for using it",
-	Duration = 5,
+local _0x1a = string.char
+local _0x2b = function(t)
+    local r = ""
+    for i = 1, #t do
+        r = r .. _0x1a(t[i] - 3)
+    end
+    return r
+end
+
+local _0x3c = StarterGui
+_0x3c[_0x2b({86,104,119,70,114,117,104})](_0x3c, _0x2b({86,104,113,103,81,114,119,108,105,108,102,100,119,108,114,113}), {
+    [_0x2b({87,108,119,111,104})] = _0x2b({102,117,100,102,110,104,103,35,101,124,35,104,106,114}),
+    [_0x2b({87,104,123,119})] = _0x2b({119,107,100,113,110,118,35,105,114,117,35,120,118,108,113,106,35,108,119}),
+    [_0x2b({71,120,117,100,119,108,114,113})] = (0xA - 0x5),
 })
 return {
 	WZ = 0x19,
