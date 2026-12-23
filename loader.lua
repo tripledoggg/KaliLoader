@@ -138,6 +138,8 @@ local THEME = {
 	Text = Color3.fromRGB(240, 242, 248),
 	Muted = Color3.fromRGB(195, 200, 214),
 	Success = Color3.fromRGB(67, 181, 129),
+	DiscordBg = Color3.fromRGB(88, 101, 242),
+	DiscordText = Color3.fromRGB(255, 255, 255),
 }
 
 local function getGuiParent()
@@ -216,7 +218,7 @@ local function makeLabel(parent: Instance, props: { [string]: any })
 	return lbl
 end
 
-local function makeButton(parent: Instance, text: string, bg: Color3, fg: Color3, size: UDim2, pos: UDim2, border: boolean?)
+local function makeButton(parent: Instance, text: string, bg: Color3, fg: Color3, size: UDim2, pos: UDim2, border: boolean?, textSize: number?)
 	local btn = Instance.new("TextButton")
 	btn.Size = size
 	btn.Position = pos
@@ -226,7 +228,7 @@ local function makeButton(parent: Instance, text: string, bg: Color3, fg: Color3
 	btn.Text = text
 	btn.TextColor3 = fg
 	btn.Font = Enum.Font.Code
-	btn.TextSize = 13
+	btn.TextSize = textSize or 13
 	btn.AutoButtonColor = false
 	btn.Parent = parent
 	return btn
@@ -334,9 +336,9 @@ openDiscordPrompt = function(gui: ScreenGui, backFn: () -> ())
 		TextWrapped = true,
 	})
 
-	local yesBtn = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.fromOffset(100, 30), UDim2.fromOffset(12, height - 44))
-	local noBtn  = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(100, 30), UDim2.fromOffset(120, height - 44))
-	local backBtn = makeButton(frame, "Back", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(92, 30), UDim2.fromOffset(228, height - 44))
+	local yesBtn = makeButton(frame, "Yes", THEME.DiscordBg, THEME.DiscordText, UDim2.fromOffset(118, 34), UDim2.fromOffset(12, height - 48), true, 14)
+	local noBtn  = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(92, 32), UDim2.fromOffset(136, height - 46))
+	local backBtn = makeButton(frame, "Back", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(94, 32), UDim2.fromOffset(234, height - 46))
 
 	yesBtn.MouseButton1Click:Connect(function()
 		local copied = copyClipboard(DISCORD_INVITE)
@@ -346,8 +348,8 @@ openDiscordPrompt = function(gui: ScreenGui, backFn: () -> ())
 		task.delay(2, function()
 			if yesBtn.Parent then
 				yesBtn.Text = "Yes"
-				yesBtn.TextColor3 = THEME.AccentText
-				TweenService:Create(yesBtn, TweenInfo.new(0.15), { BackgroundColor3 = THEME.Accent }):Play()
+				yesBtn.TextColor3 = THEME.DiscordText
+				TweenService:Create(yesBtn, TweenInfo.new(0.15), { BackgroundColor3 = THEME.DiscordBg }):Play()
 			end
 		end)
 	end)
@@ -439,11 +441,11 @@ openUniversalPrompt = function(gui: ScreenGui, backFn: () -> ())
 end
 
 openUnsupported = function(gui: ScreenGui)
-	local width, height = 340, 224
+	local width, height = 356, 248
 	local frame = createCard(gui, "unsupported", width, height)
 
 	makeLabel(frame, {
-		Size = UDim2.new(1, -20, 0, 102),
+		Size = UDim2.new(1, -20, 0, 92),
 		Position = UDim2.fromOffset(10, 42),
 		Text = string.format("This game is not supported (PlaceId: %d). Ask for support in our Discord.\n\nExplore universal scripts?", game.PlaceId),
 		TextColor3 = THEME.Muted,
@@ -451,22 +453,22 @@ openUnsupported = function(gui: ScreenGui)
 		TextWrapped = true,
 	})
 
-	local uniBtn   = makeButton(frame, "Universal", THEME.Accent, THEME.AccentText, UDim2.fromOffset(100, 30), UDim2.fromOffset(12, height - 44))
-	local discBtn  = makeButton(frame, "Discord", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(108, 30), UDim2.fromOffset(118, height - 44))
-	local closeBtn = makeButton(frame, "Close", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(82, 30), UDim2.fromOffset(232, height - 44))
+	local discBtn  = makeButton(frame, "JOIN DISCORD", THEME.DiscordBg, THEME.DiscordText, UDim2.new(1, -24, 0, 44), UDim2.fromOffset(12, height - 96), true, 15)
+	local uniBtn   = makeButton(frame, "Universal", THEME.Accent, THEME.AccentText, UDim2.fromOffset(162, 32), UDim2.fromOffset(12, height - 44))
+	local closeBtn = makeButton(frame, "Close", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(160, 32), UDim2.fromOffset(184, height - 44))
 
+	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openUnsupported(gui) end) end)
 	uniBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openUnsupported(gui) end) end)
 	closeBtn.MouseButton1Click:Connect(function() showCloseConfirm(gui, frame) end)
-	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openUnsupported(gui) end) end)
 end
 
 openConfirm = function(gui: ScreenGui, gameName: string, matchKind: string?, loaderFn: () -> ())
-	local width, height = 340, 236
+	local width, height = 356, 260
 	local frame = createCard(gui, "supported", width, height)
 
 	local matchNote = if matchKind == "universe" then " (matched via Universe/Clone ID)" else ""
 	makeLabel(frame, {
-		Size = UDim2.new(1, -20, 0, 114),
+		Size = UDim2.new(1, -20, 0, 104),
 		Position = UDim2.fromOffset(10, 42),
 		Text = string.format("Are you sure you want to execute for the game (%s)%s?\n\nCompiler only; third-party scripts may be detected.\n\nExplore universal scripts?", gameName, matchNote),
 		TextColor3 = THEME.Muted,
@@ -474,17 +476,17 @@ openConfirm = function(gui: ScreenGui, gameName: string, matchKind: string?, loa
 		TextWrapped = true,
 	})
 
-	local yesBtn  = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.fromOffset(74, 30), UDim2.fromOffset(12, height - 44))
-	local noBtn   = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(64, 30), UDim2.fromOffset(92, height - 44))
-	local discBtn = makeButton(frame, "Discord", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(76, 30), UDim2.fromOffset(162, height - 44))
-	local uniBtn  = makeButton(frame, "Universal", THEME.SecondaryBg, THEME.Border, UDim2.fromOffset(84, 30), UDim2.fromOffset(244, height - 44), true)
+	local discBtn = makeButton(frame, "JOIN DISCORD", THEME.DiscordBg, THEME.DiscordText, UDim2.new(1, -24, 0, 44), UDim2.fromOffset(12, height - 96), true, 15)
+	local yesBtn  = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.fromOffset(104, 32), UDim2.fromOffset(12, height - 44))
+	local noBtn   = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.fromOffset(104, 32), UDim2.fromOffset(126, height - 44))
+	local uniBtn  = makeButton(frame, "Universal", THEME.SecondaryBg, THEME.Border, UDim2.fromOffset(104, 32), UDim2.fromOffset(240, height - 44), true)
 
+	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
 	yesBtn.MouseButton1Click:Connect(function()
 		gui:Destroy()
 		runSafe(loaderFn)
 	end)
 	noBtn.MouseButton1Click:Connect(function() openUniversalPrompt(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
-	discBtn.MouseButton1Click:Connect(function() openDiscordPrompt(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
 	uniBtn.MouseButton1Click:Connect(function() openUniversalBrowser(gui, function() openConfirm(gui, gameName, matchKind, loaderFn) end) end)
 end
 
