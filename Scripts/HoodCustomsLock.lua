@@ -1,7 +1,6 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
@@ -18,7 +17,6 @@ local espFilterText = ""
 local LOCK_KEY = Enum.KeyCode.C
 local HIDE_KEY = Enum.KeyCode.RightShift
 local TARGET_PART = "Head"
-local TRACER_PART = "HumanoidRootPart"
 local MAX_DISTANCE = 500
 
 local COLOR_PRESETS = {
@@ -39,12 +37,12 @@ local SETTINGS = {
 	espBox = true,
 	espBones = true,
 	espGear = true,
+	tracerEnabled = true,
 	tracerColor = COLOR_PRESETS[1].color,
 	espColor = COLOR_PRESETS[2].color,
-	tracerWidth = 2,
+	tracerWidth = 0.08,
 	tracerFromCenter = false,
 	showTracerName = true,
-	tracerSubtractInset = false,
 }
 
 local THEME = {
@@ -59,8 +57,6 @@ local THEME = {
 
 local rng = Random.new()
 local shotRollCache = {}
-
-local hasDrawing = (type(Drawing) == "function") or (type(Drawing) == "table" and type(Drawing.new) == "function")
 
 local function trim(s: string): string
 	return s:match("^%s*(.-)%s*$") or ""
@@ -103,16 +99,6 @@ local function getGuiParent()
 	return nil
 end
 
-local function getGuiInsetOffset(): Vector2
-	local ok, topLeft = pcall(function()
-		return GuiService:GetGuiInset()
-	end)
-	if ok and typeof(topLeft) == "Vector2" then
-		return topLeft
-	end
-	return Vector2.zero
-end
-
 local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	local dragging = false
 	local dragStart = Vector2.zero
@@ -145,102 +131,83 @@ local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	end)
 end
 
--- Tracer renderer
-local function createTracerLine()
-	if hasDrawing then
-		local ok, line = pcall(function()
-			local l = Drawing.new("Line")
-			l.Visible = false
-			l.Thickness = SETTINGS.tracerWidth
-			l.Transparency = 1
-			l.Color = SETTINGS.tracerColor
-			return l
-		end)
-		if ok and line then
-			return {
-				kind = "drawing",
-				line = line,
-			}
-		end
-	end
+-- World-anchored 3D tracer (Beam between Attachments; zero 2D screen math)
+local tracerFolder = Instance.new("Folder")
+tracerFolder.Name = "AimlockWorldTracers"
+tracerFolder.Parent = workspace
 
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "AimlockTracerGui"
-	gui.IgnoreGuiInset = true
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 2147483646
+local originPart = Instance.new("Part")
+originPart.Name = "TracerOriginPart"
+originPart.Size = Vector3.new(0.1, 0.1, 0.1)
+originPart.Transparency = 1
+originPart.Anchored = true
+originPart.CanCollide = false
+originPart.CanQuery = false
+originPart.CanTouch = false
+originPart.Parent = tracerFolder
 
-	local parent = getGuiParent()
-	if parent then
-		pcall(function()
-			gui.Parent = parent
-		end)
-	end
+local originAttachment = Instance.new("Attachment")
+originAttachment.Name = "OriginAtt"
+originAttachment.Parent = originPart
 
-	local frame = Instance.new("Frame")
-	frame.Name = "TracerLine"
-	frame.AnchorPoint = Vector2.new(0, 0.5)
-	frame.BackgroundColor3 = SETTINGS.tracerColor
-	frame.BorderSizePixel = 0
-	frame.Visible = false
-	frame.Parent = gui
+local tracerBeam = Instance.new("Beam")
+tracerBeam.Name = "TracerBeam"
+tracerBeam.Attachment0 = originAttachment
+tracerBeam.FaceCamera = true
+tracerBeam.LightEmission = 1
+tracerBeam.LightInfluence = 0
+tracerBeam.Transparency = NumberSequence.new(0)
+tracerBeam.Width0 = SETTINGS.tracerWidth
+tracerBeam.Width1 = SETTINGS.tracerWidth
+tracerBeam.Color = ColorSequence.new(SETTINGS.tracerColor)
+tracerBeam.Enabled = false
+tracerBeam.Parent = tracerFolder
 
-	return {
-		kind = "gui",
-		gui = gui,
-		frame = frame,
-	}
+local currentTracerAttachment: Attachment? = nil
+
+local function clearTracerBeam()
+	tracerBeam.Enabled = false
+	tracerBeam.Attachment1 = nil
+	currentTracerAttachment = nil
 end
 
-local tracer = createTracerLine()
-
-local function setTracer(fromPos: Vector2?, toPos: Vector2?, color: Color3?, thickness: number?)
-	if not fromPos or not toPos then
-		if tracer.kind == "drawing" then
-			tracer.line.Visible = false
-		else
-			tracer.frame.Visible = false
-		end
+local function updateWorldTracer(char: Model?)
+	if not SETTINGS.tracerEnabled or not char then
+		clearTracerBeam()
 		return
 	end
 
-	local c = color or SETTINGS.tracerColor
-	local w = math.max(1, thickness or SETTINGS.tracerWidth)
-	local inset = SETTINGS.tracerSubtractInset and getGuiInsetOffset() or Vector2.zero
-
-	local a = fromPos - inset
-	local b = toPos - inset
-
-	if tracer.kind == "drawing" then
-		tracer.line.From = a
-		tracer.line.To = b
-		tracer.line.Color = c
-		tracer.line.Thickness = w
-		tracer.line.Visible = true
-	else
-		local delta = b - a
-		local dist = delta.Magnitude
-		local angle = math.deg(math.atan2(delta.Y, delta.X))
-
-		tracer.frame.BackgroundColor3 = c
-		tracer.frame.Size = UDim2.fromOffset(math.max(dist, 1), w)
-		tracer.frame.Position = UDim2.fromOffset(a.X, a.Y)
-		tracer.frame.Rotation = angle
-		tracer.frame.Visible = true
+	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		clearTracerBeam()
+		return
 	end
+
+	local att = root:FindFirstChild("AimlockTracerAtt") :: Attachment?
+	if not att then
+		att = Instance.new("Attachment")
+		att.Name = "AimlockTracerAtt"
+		att.Parent = root
+	end
+
+	local vp = camera.ViewportSize
+	local screenOrigin = SETTINGS.tracerFromCenter
+		and Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+		or Vector2.new(vp.X * 0.5, vp.Y - 8)
+	local ray = camera:ViewportPointToRay(screenOrigin.X, screenOrigin.Y)
+	originPart.CFrame = CFrame.new(ray.Origin + ray.Direction * 1.5)
+
+	tracerBeam.Attachment0 = originAttachment
+	tracerBeam.Attachment1 = att
+	tracerBeam.Color = ColorSequence.new(SETTINGS.tracerColor)
+	tracerBeam.Width0 = SETTINGS.tracerWidth
+	tracerBeam.Width1 = SETTINGS.tracerWidth
+	tracerBeam.Enabled = true
+	currentTracerAttachment = att
 end
 
-local function destroyTracer()
-	if tracer.kind == "drawing" then
-		pcall(function()
-			tracer.line:Remove()
-		end)
-	elseif tracer.gui then
-		tracer.gui:Destroy()
-	end
-end
-
--- Bone/Box/Gear ESP renderer
+-- World-anchored ESP layered directly onto the character/humanoid
 local R15_BONES = {
 	{ "Head", "UpperTorso" },
 	{ "UpperTorso", "LowerTorso" },
@@ -266,97 +233,73 @@ local R6_BONES = {
 	{ "Torso", "Right Leg" },
 }
 
-local espDrawings = nil
+local activeEspState = {
+	character = nil :: Model?,
+	highlight = nil :: Highlight?,
+	box = nil :: SelectionBox?,
+	billboard = nil :: BillboardGui?,
+	label = nil :: TextLabel?,
+	gearLabel = nil :: TextLabel?,
+	boneFolder = nil :: Folder?,
+}
 
-local function initEspDrawings()
-	if not hasDrawing then
-		return nil
-	end
-	local ok, bundle = pcall(function()
-		local box = Drawing.new("Square")
-		box.Visible = false
-		box.Thickness = 1.5
-		box.Filled = false
-		box.Transparency = 1
-		box.Color = SETTINGS.espColor
+local function clearEspRig()
+	if activeEspState.highlight then pcall(function() activeEspState.highlight:Destroy() end) end
+	if activeEspState.box then pcall(function() activeEspState.box:Destroy() end) end
+	if activeEspState.billboard then pcall(function() activeEspState.billboard:Destroy() end) end
+	if activeEspState.boneFolder then pcall(function() activeEspState.boneFolder:Destroy() end) end
 
-		local tag = Drawing.new("Text")
-		tag.Visible = false
-		tag.Size = 14
-		tag.Center = true
-		tag.Outline = true
-		tag.Color = SETTINGS.espColor
-		tag.Font = 2
-
-		local gearTag = Drawing.new("Text")
-		gearTag.Visible = false
-		gearTag.Size = 13
-		gearTag.Center = true
-		gearTag.Outline = true
-		gearTag.Color = THEME.Text
-		gearTag.Font = 2
-
-		local boneLines = {}
-		for i = 1, 14 do
-			local l = Drawing.new("Line")
-			l.Visible = false
-			l.Thickness = 1.5
-			l.Transparency = 1
-			l.Color = SETTINGS.espColor
-			boneLines[i] = l
+	if activeEspState.character then
+		for _, desc in ipairs(activeEspState.character:GetDescendants()) do
+			if desc:IsA("Attachment") and desc.Name == "AimlockBoneAtt" then
+				pcall(function() desc:Destroy() end)
+			end
 		end
-
-		return {
-			box = box,
-			tag = tag,
-			gearTag = gearTag,
-			bones = boneLines,
-		}
-	end)
-	if ok then
-		return bundle
 	end
-	return nil
+
+	activeEspState.character = nil
+	activeEspState.highlight = nil
+	activeEspState.box = nil
+	activeEspState.billboard = nil
+	activeEspState.label = nil
+	activeEspState.gearLabel = nil
+	activeEspState.boneFolder = nil
 end
 
-espDrawings = initEspDrawings()
+local function buildBoneFolder(char: Model, color: Color3): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = "AimlockBones"
+	folder.Parent = char
 
-local fallbackEspObjects = {} -- used only when Drawing API is unavailable
+	local bones = char:FindFirstChild("UpperTorso") and R15_BONES or R6_BONES
+	for _, pair in ipairs(bones) do
+		local pA = char:FindFirstChild(pair[1])
+		local pB = char:FindFirstChild(pair[2])
+		if pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart") then
+			local attA = Instance.new("Attachment")
+			attA.Name = "AimlockBoneAtt"
+			attA.Parent = pA
 
-local function hideEspDrawings()
-	if not espDrawings then return end
-	espDrawings.box.Visible = false
-	espDrawings.tag.Visible = false
-	espDrawings.gearTag.Visible = false
-	for _, l in ipairs(espDrawings.bones) do
-		l.Visible = false
-	end
-end
+			local attB = Instance.new("Attachment")
+			attB.Name = "AimlockBoneAtt"
+			attB.Parent = pB
 
-local function clearFallbackEsp()
-	for p, entry in pairs(fallbackEspObjects) do
-		if entry.highlight then pcall(function() entry.highlight:Destroy() end) end
-		if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
-		fallbackEspObjects[p] = nil
-	end
-end
-
-local function clearAllEsp()
-	hideEspDrawings()
-	clearFallbackEsp()
-end
-
-local function destroyEsp()
-	clearAllEsp()
-	if espDrawings then
-		pcall(function() espDrawings.box:Remove() end)
-		pcall(function() espDrawings.tag:Remove() end)
-		pcall(function() espDrawings.gearTag:Remove() end)
-		for _, l in ipairs(espDrawings.bones) do
-			pcall(function() l:Remove() end)
+			local beam = Instance.new("Beam")
+			beam.Name = "BoneBeam"
+			beam.Attachment0 = attA
+			beam.Attachment1 = attB
+			beam.FaceCamera = true
+			beam.LightEmission = 1
+			beam.LightInfluence = 0
+			beam.Width0 = 0.09
+			beam.Width1 = 0.09
+			beam.Color = ColorSequence.new(color)
+			beam.Transparency = NumberSequence.new(0)
+			beam.Parent = folder
 		end
-		espDrawings = nil
 	end
+
+	return folder
 end
 
 local function getEquippedGear(char: Model): string
@@ -367,18 +310,9 @@ local function getEquippedGear(char: Model): string
 	return "Unarmed"
 end
 
-local function worldToScreenAdjusted(worldPos: Vector3): (Vector2?, boolean)
-	local pos, onScreen = camera:WorldToScreenPoint(worldPos)
-	if not onScreen or pos.Z <= 0 then
-		return nil, false
-	end
-	local inset = SETTINGS.tracerSubtractInset and getGuiInsetOffset() or Vector2.zero
-	return Vector2.new(pos.X, pos.Y) - inset, true
-end
-
-local function updateEsp(matchedPlayer: Player?)
+local function updateHumanoidEsp(matchedPlayer: Player?)
 	if not SETTINGS.espEnabled or not matchedPlayer or not matchedPlayer.Character then
-		clearAllEsp()
+		clearEspRig()
 		return
 	end
 
@@ -388,148 +322,99 @@ local function updateEsp(matchedPlayer: Player?)
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
 
 	if not root or not humanoid or humanoid.Health <= 0 then
-		clearAllEsp()
+		clearEspRig()
 		return
 	end
 
-	local gearName = getEquippedGear(char)
+	if activeEspState.character ~= char then
+		clearEspRig()
+		activeEspState.character = char
+
+		local hl = Instance.new("Highlight")
+		hl.Name = "AimlockHighlight"
+		hl.Adornee = char
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		hl.FillTransparency = 0.78
+		hl.OutlineTransparency = 0
+		hl.Parent = char
+		activeEspState.highlight = hl
+
+		local box = Instance.new("SelectionBox")
+		box.Name = "AimlockBox"
+		box.Adornee = root
+		box.LineThickness = 0.05
+		box.SurfaceTransparency = 1
+		box.Parent = char
+		activeEspState.box = box
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "AimlockTag"
+		bb.Adornee = head or root
+		bb.Size = UDim2.fromOffset(190, 42)
+		bb.StudsOffset = Vector3.new(0, 2.8, 0)
+		bb.AlwaysOnTop = true
+		bb.Parent = char
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 0, 0.55, 0)
+		lbl.BackgroundTransparency = 0.35
+		lbl.BackgroundColor3 = THEME.CardBg
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 12
+		lbl.TextStrokeTransparency = 0.4
+		lbl.Parent = bb
+
+		local gearLbl = Instance.new("TextLabel")
+		gearLbl.Size = UDim2.new(1, 0, 0.45, 0)
+		gearLbl.Position = UDim2.fromScale(0, 0.55)
+		gearLbl.BackgroundTransparency = 0.45
+		gearLbl.BackgroundColor3 = THEME.InputBg
+		gearLbl.Font = Enum.Font.Code
+		gearLbl.TextSize = 11
+		gearLbl.TextColor3 = THEME.Text
+		gearLbl.Parent = bb
+
+		activeEspState.billboard = bb
+		activeEspState.label = lbl
+		activeEspState.gearLabel = gearLbl
+
+		activeEspState.boneFolder = buildBoneFolder(char, SETTINGS.espColor)
+	end
+
+	if activeEspState.highlight then
+		activeEspState.highlight.FillColor = SETTINGS.espColor
+		activeEspState.highlight.OutlineColor = SETTINGS.espColor
+		activeEspState.highlight.Enabled = SETTINGS.espBox
+	end
+
+	if activeEspState.box then
+		activeEspState.box.Color3 = SETTINGS.espColor
+		activeEspState.box.Visible = SETTINGS.espBox
+	end
+
+	if activeEspState.boneFolder then
+		for _, child in ipairs(activeEspState.boneFolder:GetChildren()) do
+			if child:IsA("Beam") then
+				child.Enabled = SETTINGS.espBones
+				child.Color = ColorSequence.new(SETTINGS.espColor)
+			end
+		end
+	end
+
 	local distStuds = 0
 	local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if myRoot then
 		distStuds = math.floor((root.Position - myRoot.Position).Magnitude)
 	end
 
-	if espDrawings then
-		clearFallbackEsp()
+	if activeEspState.label then
+		activeEspState.label.TextColor3 = SETTINGS.espColor
+		activeEspState.label.Text = string.format("%s [%dHP | %dm]", matchedPlayer.Name, math.floor(humanoid.Health), distStuds)
+	end
 
-		-- 2D bounding box from character parts
-		local minX, minY = math.huge, math.huge
-		local maxX, maxY = -math.huge, -math.huge
-		local anyVisible = false
-
-		for _, part in ipairs(char:GetChildren()) do
-			if part:IsA("BasePart") then
-				local p, ok = worldToScreenAdjusted(part.Position)
-				if ok and p then
-					anyVisible = true
-					local half = part.Size * 0.5
-					local c1, ok1 = worldToScreenAdjusted(part.Position + Vector3.new(0, half.Y, 0))
-					local c2, ok2 = worldToScreenAdjusted(part.Position - Vector3.new(0, half.Y, 0))
-					minX = math.min(minX, p.X, ok1 and c1.X or p.X, ok2 and c2.X or p.X)
-					maxX = math.max(maxX, p.X, ok1 and c1.X or p.X, ok2 and c2.X or p.X)
-					minY = math.min(minY, p.Y, ok1 and c1.Y or p.Y, ok2 and c2.Y or p.Y)
-					maxY = math.max(maxY, p.Y, ok1 and c1.Y or p.Y, ok2 and c2.Y or p.Y)
-				end
-			end
-		end
-
-		if not anyVisible then
-			hideEspDrawings()
-			return
-		end
-
-		local pad = 4
-		local boxW = math.max(12, (maxX - minX) + pad * 2)
-		local boxH = math.max(18, (maxY - minY) + pad * 2)
-		local boxX = minX - pad
-		local boxY = minY - pad
-
-		if SETTINGS.espBox then
-			espDrawings.box.Position = Vector2.new(boxX, boxY)
-			espDrawings.box.Size = Vector2.new(boxW, boxH)
-			espDrawings.box.Color = SETTINGS.espColor
-			espDrawings.box.Visible = true
-		else
-			espDrawings.box.Visible = false
-		end
-
-		espDrawings.tag.Position = Vector2.new(boxX + boxW * 0.5, boxY - 16)
-		espDrawings.tag.Text = string.format("%s [%dHP | %dm]", matchedPlayer.Name, math.floor(humanoid.Health), distStuds)
-		espDrawings.tag.Color = SETTINGS.espColor
-		espDrawings.tag.Visible = true
-
-		if SETTINGS.espGear then
-			espDrawings.gearTag.Position = Vector2.new(boxX + boxW * 0.5, boxY + boxH + 2)
-			espDrawings.gearTag.Text = "[" .. gearName .. "]"
-			espDrawings.gearTag.Color = THEME.Text
-			espDrawings.gearTag.Visible = true
-		else
-			espDrawings.gearTag.Visible = false
-		end
-
-		-- Skeleton / Bones
-		local bones = char:FindFirstChild("UpperTorso") and R15_BONES or R6_BONES
-		for i, line in ipairs(espDrawings.bones) do
-			local pair = bones[i]
-			if SETTINGS.espBones and pair then
-				local pA = char:FindFirstChild(pair[1])
-				local pB = char:FindFirstChild(pair[2])
-				if pA and pB then
-					local sA, okA = worldToScreenAdjusted(pA.Position)
-					local sB, okB = worldToScreenAdjusted(pB.Position)
-					if okA and okB and sA and sB then
-						line.From = sA
-						line.To = sB
-						line.Color = SETTINGS.espColor
-						line.Visible = true
-					else
-						line.Visible = false
-					end
-				else
-					line.Visible = false
-				end
-			else
-				line.Visible = false
-			end
-		end
-	else
-		-- Fallback Highlight + Billboard if Drawing API is unavailable
-		hideEspDrawings()
-		for p in pairs(fallbackEspObjects) do
-			if p ~= matchedPlayer then
-				clearFallbackEsp()
-				break
-			end
-		end
-
-		local entry = fallbackEspObjects[matchedPlayer]
-		if not entry or entry.highlight.Adornee ~= char then
-			clearFallbackEsp()
-
-			local highlight = Instance.new("Highlight")
-			highlight.Name = "AimlockEspHighlight"
-			highlight.Adornee = char
-			highlight.FillTransparency = 0.72
-			highlight.OutlineTransparency = 0
-			highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-			highlight.Parent = CoreGui
-
-			local billboard = Instance.new("BillboardGui")
-			billboard.Name = "AimlockEspTag"
-			billboard.Adornee = head or root
-			billboard.Size = UDim2.fromOffset(180, 38)
-			billboard.StudsOffset = Vector3.new(0, 2.8, 0)
-			billboard.AlwaysOnTop = true
-			billboard.Parent = CoreGui
-
-			local label = Instance.new("TextLabel")
-			label.Size = UDim2.fromScale(1, 1)
-			label.BackgroundTransparency = 0.35
-			label.BackgroundColor3 = THEME.CardBg
-			label.Font = Enum.Font.Code
-			label.TextSize = 11
-			label.TextStrokeTransparency = 0.4
-			label.Parent = billboard
-
-			entry = { highlight = highlight, billboard = billboard, label = label }
-			fallbackEspObjects[matchedPlayer] = entry
-		end
-
-		entry.highlight.FillColor = SETTINGS.espColor
-		entry.highlight.OutlineColor = SETTINGS.espColor
-		entry.label.TextColor3 = SETTINGS.espColor
-		local gearLine = SETTINGS.espGear and ("\n[" .. gearName .. "]") or ""
-		entry.label.Text = string.format("%s [%dHP | %dm]%s", matchedPlayer.Name, math.floor(humanoid.Health), distStuds, gearLine)
+	if activeEspState.gearLabel then
+		activeEspState.gearLabel.Visible = SETTINGS.espGear
+		activeEspState.gearLabel.Text = "[" .. getEquippedGear(char) .. "]"
 	end
 end
 
@@ -568,7 +453,7 @@ local function GetTarget()
 		if v ~= player and v.Character then
 			local char = v.Character
 			local humanoid = char:FindFirstChildOfClass("Humanoid")
-			local part = char:FindFirstChild(TARGET_PART) or char:FindFirstChild(TRACER_PART)
+			local part = char:FindFirstChild(TARGET_PART) or char:FindFirstChild("HumanoidRootPart")
 
 			if humanoid and humanoid.Health > 0 and part then
 				local pos, onScreen = camera:WorldToScreenPoint(part.Position)
@@ -646,7 +531,7 @@ local function createStatusUi()
 		return nil, function() end, function() end, function() end, function() end, function() end
 	end
 
-	-- ALWAYS-VISIBLE MINI STATUS BOX (right side)
+	-- Persistent mini status box on the right
 	local miniBox = Instance.new("Frame")
 	miniBox.Name = "MiniStatusBox"
 	miniBox.Size = UDim2.fromOffset(210, 122)
@@ -682,7 +567,7 @@ local function createStatusUi()
 	miniToggleBtn.Font = Enum.Font.Code
 	miniToggleBtn.TextSize = 9
 	miniToggleBtn.TextColor3 = THEME.Text
-	miniToggleBtn.Text = "SETTINGS"
+	miniToggleBtn.Text = "HIDE"
 	miniToggleBtn.Parent = miniBox
 
 	local miniTargetLabel = Instance.new("TextLabel")
@@ -730,7 +615,7 @@ local function createStatusUi()
 	miniBindLabel.Text = string.format("[%s] Lock\n[%s] Settings Menu", LOCK_KEY.Name, HIDE_KEY.Name)
 	miniBindLabel.Parent = miniBox
 
-	-- HIDEABLE & DRAGGABLE SETTINGS MENU
+	-- Hideable & draggable settings menu
 	local card = Instance.new("Frame")
 	card.Name = "SettingsMenu"
 	card.Size = UDim2.fromOffset(264, 304)
@@ -951,8 +836,14 @@ local function createStatusUi()
 	end)
 
 	-- VISUALS TAB
+	makeToggle(visualsTab, 0, "Tracer Beam", SETTINGS.tracerEnabled, function(v)
+		SETTINGS.tracerEnabled = v
+		if not v then clearTracerBeam() end
+	end)
+
 	local tracerBox = Instance.new("TextBox")
 	tracerBox.Size = UDim2.new(1, -54, 0, 24)
+	tracerBox.Position = UDim2.fromOffset(0, 28)
 	tracerBox.BackgroundColor3 = THEME.InputBg
 	tracerBox.BorderColor3 = THEME.Border
 	tracerBox.BorderSizePixel = 1
@@ -967,7 +858,7 @@ local function createStatusUi()
 
 	local tracerClear = Instance.new("TextButton")
 	tracerClear.Size = UDim2.fromOffset(48, 24)
-	tracerClear.Position = UDim2.new(1, -48, 0, 0)
+	tracerClear.Position = UDim2.new(1, -48, 0, 28)
 	tracerClear.BackgroundColor3 = THEME.InputBg
 	tracerClear.BorderColor3 = THEME.Border
 	tracerClear.BorderSizePixel = 1
@@ -983,11 +874,12 @@ local function createStatusUi()
 	tracerClear.MouseButton1Click:Connect(function()
 		tracerBox.Text = ""
 		tracerFilterText = ""
+		clearTracerBeam()
 	end)
 
 	local tracerStatus = Instance.new("TextLabel")
 	tracerStatus.Size = UDim2.new(1, 0, 0, 16)
-	tracerStatus.Position = UDim2.fromOffset(0, 28)
+	tracerStatus.Position = UDim2.fromOffset(0, 56)
 	tracerStatus.BackgroundTransparency = 1
 	tracerStatus.Font = Enum.Font.Code
 	tracerStatus.TextSize = 10
@@ -996,16 +888,12 @@ local function createStatusUi()
 	tracerStatus.Text = "Tracer: NONE"
 	tracerStatus.Parent = visualsTab
 
-	makeStepper(visualsTab, 48, "Width", 1, 8, 1, SETTINGS.tracerWidth, "%dpx", function(v)
+	makeStepper(visualsTab, 76, "Beam Width", 0.02, 0.40, 0.02, SETTINGS.tracerWidth, "%.2f", function(v)
 		SETTINGS.tracerWidth = v
 	end)
 
-	makeToggle(visualsTab, 76, "Origin Center", SETTINGS.tracerFromCenter, function(v)
+	makeToggle(visualsTab, 104, "Origin Center", SETTINGS.tracerFromCenter, function(v)
 		SETTINGS.tracerFromCenter = v
-	end)
-
-	makeToggle(visualsTab, 104, "Subtract Inset", SETTINGS.tracerSubtractInset, function(v)
-		SETTINGS.tracerSubtractInset = v
 	end)
 
 	makeToggle(visualsTab, 132, "Tracer Label", SETTINGS.showTracerName, function(v)
@@ -1045,7 +933,7 @@ local function createStatusUi()
 	-- ESP TAB
 	makeToggle(espTab, 0, "ESP Enabled", SETTINGS.espEnabled, function(v)
 		SETTINGS.espEnabled = v
-		if not v then clearAllEsp() end
+		if not v then clearEspRig() end
 	end)
 
 	local espBoxInput = Instance.new("TextBox")
@@ -1081,7 +969,7 @@ local function createStatusUi()
 	espClear.MouseButton1Click:Connect(function()
 		espBoxInput.Text = ""
 		espFilterText = ""
-		clearAllEsp()
+		clearEspRig()
 	end)
 
 	local espStatus = Instance.new("TextLabel")
@@ -1095,11 +983,11 @@ local function createStatusUi()
 	espStatus.Text = "ESP: NONE"
 	espStatus.Parent = espTab
 
-	makeToggle(espTab, 78, "Box", SETTINGS.espBox, function(v)
+	makeToggle(espTab, 78, "Box + Highlight", SETTINGS.espBox, function(v)
 		SETTINGS.espBox = v
 	end)
 
-	makeToggle(espTab, 106, "Bones / Skeleton", SETTINGS.espBones, function(v)
+	makeToggle(espTab, 106, "Bones / Beams", SETTINGS.espBones, function(v)
 		SETTINGS.espBones = v
 	end)
 
@@ -1291,51 +1179,39 @@ RunService.RenderStepped:Connect(function(dt)
 		clearLock("OFF")
 	end
 
-	-- Tracer update
+	-- Tracer: Beam directly onto target's HumanoidRootPart attachment
 	local tQuery = trim(tracerFilterText)
-	if tQuery == "" then
-		setTracer(nil, nil)
+	if not SETTINGS.tracerEnabled then
+		clearTracerBeam()
+		setTracerStatus("Tracer: OFF", false)
+	elseif tQuery == "" then
+		clearTracerBeam()
 		setTracerStatus("Tracer: NONE", false)
 	else
 		local matched = findPlayerByPartialName(tQuery)
 		local char = matched and matched.Character
-		local root = char and (char:FindFirstChild(TRACER_PART) or char:FindFirstChild("Head"))
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-		if not matched or not root or not hum or hum.Health <= 0 then
-			setTracer(nil, nil)
+		if not matched or not char or not hum or hum.Health <= 0 then
+			clearTracerBeam()
 			setTracerStatus(matched and ("Tracer: " .. matched.Name .. " (DEAD)") or "Tracer: NOT FOUND", false)
 		else
-			local screenPos, onScreen = camera:WorldToScreenPoint(root.Position)
-			if not onScreen or screenPos.Z <= 0 then
-				setTracer(nil, nil)
-				setTracerStatus("Tracer: " .. matched.Name .. " (OFFSCREEN)", false)
-			else
-				local vp = camera.ViewportSize
-				local origin = SETTINGS.tracerFromCenter and Vector2.new(vp.X * 0.5, vp.Y * 0.5) or Vector2.new(vp.X * 0.5, vp.Y)
-				local dest = Vector2.new(screenPos.X, screenPos.Y)
-				setTracer(origin, dest, SETTINGS.tracerColor, SETTINGS.tracerWidth)
-				if SETTINGS.showTracerName then
-					setTracerStatus("Tracer: -> " .. matched.Name, true)
-				else
-					setTracerStatus("Tracer: ACTIVE", true)
-				end
-			end
+			updateWorldTracer(char)
+			setTracerStatus(SETTINGS.showTracerName and ("Tracer: -> " .. matched.Name) or "Tracer: ACTIVE", true)
 		end
 	end
 
-	-- ESP update (Box + Bones + Equipped Gear)
+	-- ESP: Highlight + SelectionBox + BillboardGui + Bone Beams parented to the character
 	local eQuery = trim(espFilterText)
 	if not SETTINGS.espEnabled or eQuery == "" then
-		clearAllEsp()
+		clearEspRig()
 		setEspStatus(SETTINGS.espEnabled and "ESP: NONE" or "ESP: OFF", false)
 	else
 		local matchedEsp = findPlayerByPartialName(eQuery)
 		if matchedEsp then
-			updateEsp(matchedEsp)
+			updateHumanoidEsp(matchedEsp)
 			setEspStatus("ESP: " .. matchedEsp.Name, true)
 		else
-			clearAllEsp()
+			clearEspRig()
 			setEspStatus("ESP: NOT FOUND", false)
 		end
 	end
@@ -1345,7 +1221,8 @@ if statusGui then
 	statusGui.Destroying:Connect(function()
 		locked = false
 		target = nil
-		destroyEsp()
-		destroyTracer()
+		clearEspRig()
+		clearTracerBeam()
+		tracerFolder:Destroy()
 	end)
 end
