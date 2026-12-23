@@ -10,3 +10,4 @@ loader is working and all scripts function as intended so far 12/22/2026
 
 added aimlock for more hood games
 discovering big games users may want cheats for
+completely reworked HoodCustoms AimLock to perform better (and added targetting) in case you get into beef and want specific esp / tracers on a person
