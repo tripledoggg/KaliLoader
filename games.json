@@ -14,7 +14,7 @@
     },
     {
       "name": "Hood Related Game AimLock Script",
-      "placeIds": [9825515356, 138014591158268, 2788229376, 74600544691853, 12077443856, 140075439116019, 71600459831333, 10179538382],
+      "placeIds": [9825515356, 138995385694035, 138014591158268, 2788229376, 74600544691853, 12077443856, 140075439116019, 71600459831333, 10179538382],
       "universeIds": [],
       "scriptUrl": "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HoodCustomsLock.lua"
     },
