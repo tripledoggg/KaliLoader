@@ -1,6 +1,6 @@
 # KaliLoader About And Credits
 
-> Lightweight Roblox script loader for **KaliLoader** — execute directly via `loadstring` with minimal overhead.  
+> Lightweight Roblox script loader for **KaliLoader** execute directly via `loadstring` with minimal overhead.  
 > Made by **@ego** after realizing 30+ separate script tabs get cluttered and make it hard to find the right game.  
 > Join our Discord (link in the script source code) and open a ticket if you want a new game added to the launcher.  
 > Our Discord includes our other scripts and more information about us.
