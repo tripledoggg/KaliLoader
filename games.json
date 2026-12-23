@@ -41,6 +41,12 @@
       "placeIds": [78884249003161],
       "universeIds": [],
       "scriptUrl": "https://raw.githubusercontent.com/vVoidCore/VoxelWar-Winter/main/vw_winter_obf.lua"
+    },
+    {
+      "name": "Murder Mystery Duels",
+      "placeIds": [128119795963270],
+      "universeIds": [],
+      "scriptUrl": "https://raw.githubusercontent.com/ttwizz/Open-Aimbot/master/source.lua"
     }
   ]
 }
