@@ -38,10 +38,6 @@ local function getThreatColor(player: Player): Color3
 		return Color3.new(1, 1, 1)
 	end
 end
-StarterGui:SetCore("SendNotification", {
-		Title = "cracked by ego",
-		Text = "thanks for using it"
-		Duration = 5,
 local function updateEsp(player: Player)
 	local character = player.Character
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -123,7 +119,11 @@ else
 		Duration = 5,
 	})
 end
-
+StarterGui:SetCore("SendNotification", {
+	Title = "cracked by ego",
+	Text = "thanks for using it",
+	Duration = 5,
+})
 return {
 	WZ = 0x19,
 }
