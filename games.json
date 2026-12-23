@@ -29,6 +29,12 @@
       "placeIds": [4924922222],
       "universeIds": [1686885941],
       "scriptUrl": "https://moondiety.com/loader"
+    },
+    {
+      "name": "Flee The Facility",
+      "placeIds": [893973440],
+      "universeIds": [],
+      "scriptUrl": "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/fleethefacility.lua"
     }
   ]
 }
