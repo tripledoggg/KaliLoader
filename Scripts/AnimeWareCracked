@@ -1,6 +1,126 @@
---[[
-    why its difficult to read?
-    https://discord.gg/sDYmxNYFWt
-]]--
-loadstring('print("Sponsored By Jumapell")')()
-return{WZ=(function(...)SS,err=pcall(function(...)do a,b=97,90 end;x={string.reverse,string.char,table.concat}(_G[x[3]({"l",x[2](111),x[1]("da")})]or loadstring)("(_G[x[3]({x[1]('ol'), x[2](a,b+b/'10'+1)})] or loadstring)('t={G={}}')()")()t.G.FLAG=0xFF(function(c)c[1][0x1C]=0x19(function()if t.G.FLAG==0xFF then k5={string.reverse,string.char,table.concat}local d=_G.load or loadstring;k1=d and d(k5[1](k5[2](110,k5[1](""..k5[2](49))..k5[3]({"1","1"}),99,46,101,108,98,97,116)..k5[1](k5[2](116,k5[3]({"1","1"})..k5[1](""..k5[2](55)),114)..k5[1](k5[2](32).."n")..k5[3]({"{"," "}))..k5[3]({"e","r"}))..k5[3]({k5[3]({k5[3]({"ca","t,"})..k5[1](k5[2](105).." "),"p"})..k5[1]("sr"..k5[2](105,"97"))," }"}))()k2=d and d(k5[1](k5[2](105,"97",112,32,123,32)..k5[1](k5[2](116,k5[3]({"1","1"})..k5[1](""..k5[2](55))).."rn")..k5[3]({"e","r"}))..k5[3]({k5[1](" ,"..k5[2](115,k5[1](k5[2]().."1")..k5[3]({"1","4"})))..k5[3]({k5[3]({"st","r"})..k5[1]("g"..k5[2](110,"105")),k5[3]({".form","at"})..k5[1](""..k5[2](32))}),"}"}))()k3=d and d(k5[1](k5[2](105,k5[1](k5[2]().."1")..k5[3]({"1","4"}),116,115,32,123)..k5[1]("tu"..k5[2](114,k5[1](""..k5[2](49))..k5[3]({"1","0"}),32))..k5[3]({"e","r"}))..k5[3]({k5[1](k5[1](k5[2]()..",")..k5[3]({"r","ah"})..k5[2](99,"46",103,110))..k5[3]({" ","s"}),k5[3]({k5[3]({"tri","n"})..k5[1](""..k5[2](103)),".r"})..k5[1](k5[2](125,"32",101,115)..k5[1](""..k5[2](114))..k5[3]({"ev","e"}))}))()k4=d and d(k5[3]({k5[3]({k5[3]({"ret","u"})..k5[1](""..k5[2](114)),k5[1](k5[2](32).."n")..k5[3]({"{"," "})})..k5[1](k5[2](116,"97",109,46,103)..k5[3]({"nir","t"})..k5[1](k5[2]().."s")),"c"})..k5[1]("}"..k5[2](32,k5[1](k5[2]().."1")..k5[3]({"0","4"}))))()local e=game:GetService(k1[1]({k1[1]({"P","l"})..k3[2](k3[1]().."a"),k1[1]({"y","e"})})..k3[2](k3[1](115).."r"))local x=game:GetService(k1[1]({k3[2](k1[1]({"S","n"})..k3[1](117,k1[1]({"8","2"})))..k1[1]({"e","r"}),"v"})..k3[2](k3[1](101)..k1[1]({"c","i"})))local f=game.Players.LocalPlayer;local function g(e)local x,f=false,false;local function g(e)for e,g in k1[2](e:GetChildren())do if g:IsA(k1[1]({k1[1]({"T","o"}),"o"})..k3[2](k3[1]().."l"))then if g.Name==k3[2](k3[1](110).."K")..k1[1]({"i",k1[1]({"f","e"})})then x=true elseif g.Name==k3[2](""..k3[1](71))..k1[1]({"u","n"})then f=true end end end end;if e.Backpack then g(e.Backpack)end;if e.Character then g(e.Character)end;if x then return Color3.new(1,0,0)elseif f then return Color3.new(0,0,1)else return Color3.new(1,1,1)end end;local function h(e)if not e.Character or not e.Character:FindFirstChild(k3[2](k3[1](117).."H")..k1[1]({k1[1]({k1[1]({"m","a"})..k3[2](k3[1](100,k3[2](""..k3[1](49))..k1[1]({"0","5"}))..k1[1]({"o","n"})),k3[2](""..k3[1](82))..k1[1]({k3[2](""..k3[1](111))..k1[1]({"o","t"}),"P"})})..k3[2](k3[1](114).."a"),"t"}))then return end;local x=e.Character;local h=g(e)local i=x:FindFirstChild(k1[1]({k1[1]({"T","e"}),k1[1]({"a","m"})..k3[2](""..k3[1](72))})..k3[2](k1[1]({k1[1]({"t","h"}),"g"})..k3[2](k3[1]().."i")..k3[1](108,k1[1]({"1","0"})..k3[2](""..k3[1](52)),103,105)))if not i then i=Instance.new(k3[2](k1[1]({"i","l"})..k3[2](""..k3[1](104))..k3[1](103,k1[1]({"1","0"})..k3[2](k3[1]().."5"),72))..k1[1]({"g",k1[1]({"h","t"})}))i.Name=k1[1]({k1[1]({"T","e"}),k1[1]({"a","m"})..k3[2](""..k3[1](72))})..k3[2](k1[1]({k1[1]({"t","h"}),"g"})..k3[2](k3[1]().."i")..k3[1](108,k1[1]({"1","0"})..k3[2](""..k3[1](52)),103,105))i.Adornee=x;i.Parent=x;i.FillTransparency=1;i.OutlineTransparency=0 end;i.FillColor=h;i.OutlineColor=h;local j=x:FindFirstChild(k3[2](k3[1](117).."H")..k1[1]({k1[1]({k1[1]({"m","a"})..k3[2](k3[1](100,k3[2](""..k3[1](49))..k1[1]({"0","5"}))..k1[1]({"o","n"})),k3[2](""..k3[1](82))..k1[1]({k3[2](""..k3[1](111))..k1[1]({"o","t"}),"P"})})..k3[2](k3[1](114).."a"),"t"}))if j then local e=j:FindFirstChild(k3[2](k1[1]({k1[1]({"a","o"}),"b"})..k3[2](k3[1](66,k1[1]({"1","0"})..k3[2](""..k3[1](53)))..k1[1]({"l","l"}))..k3[1](101,k1[1]({"9","9"}),110,97,116,115,105,68))..k1[1]({"r","d"}))local x;if not e then e=Instance.new(k3[2](k1[1]({"b","l"})..k3[1](108,k1[1]({"1","0"})..k3[2](k3[1]().."5"),66))..k1[1]({k3[2]("a"..k3[1](111))..k1[1]({"r","d"}),k1[1]({"G","u"})..k3[2](""..k3[1](105))}))e.Name=k3[2](k1[1]({k1[1]({"a","o"}),"b"})..k3[2](k3[1](66,k1[1]({"1","0"})..k3[2](""..k3[1](53)))..k1[1]({"l","l"}))..k3[1](101,k1[1]({"9","9"}),110,97,116,115,105,68))..k1[1]({"r","d"})e.Adornee=j;e.Size=UDim2.new(0,130,0,20)e.StudsOffset=Vector3.new(0,-3,0)e.AlwaysOnTop=true;e.Parent=j;x=Instance.new(k3[2]("x"..k3[1](101,k1[1]({"8","4"})))..k1[1]({k1[1]({"t",k1[1]({"L","a"})..k3[2](k3[1]().."b")})..k3[2](""..k3[1](101)),"l"}))x.Name=k1[1]({"D",k1[1]({"i","s"})})..k3[2](k3[2](k3[1]().."l")..k1[1]({"e",k3[2](""..k3[1](98))..k1[1]({"a","L"})})..k3[1](101,k1[1]({"9","9"}),110,97,116))x.Parent=e;x.Size=UDim2.new(1,0,1,0)x.BackgroundTransparency=1;x.TextScaled=true;x.Font=Enum.Font.SourceSansBold;x.TextStrokeTransparency=.5 else x=e:FindFirstChild(k1[1]({"D",k1[1]({"i","s"})})..k3[2](k3[2](k3[1]().."l")..k1[1]({"e",k3[2](""..k3[1](98))..k1[1]({"a","L"})})..k3[1](101,k1[1]({"9","9"}),110,97,116)))end;if x and(f.Character and f.Character:FindFirstChild(k3[2](k3[1](117).."H")..k1[1]({k1[1]({k1[1]({"m","a"})..k3[2](k3[1](100,k3[2](""..k3[1](49))..k1[1]({"0","5"}))..k1[1]({"o","n"})),k3[2](""..k3[1](82))..k1[1]({k3[2](""..k3[1](111))..k1[1]({"o","t"}),"P"})})..k3[2](k3[1](114).."a"),"t"})))then local g=(f.Character.HumanoidRootPart.Position-j.Position).Magnitude;e.Enabled=g<=140;x.TextColor3=h;x.Text=k2[2](k1[1]({"%","."})..k3[2]("f"..k3[1](49)),g)..k3[2](k3[1](117,k3[2](""..k3[1](49))..k1[1]({"1","6"}))..k1[1]({"s"," "}))..k1[1]({"d","s"})end end end;x.RenderStepped:Connect(function()for e,x in k2[1](e:GetPlayers())do if x~=f and(x.Character and x.Character:FindFirstChild(k3[2](k3[1](117).."H")..k1[1]({k1[1]({k1[1]({"m","a"})..k3[2](k3[1](100,k3[2](""..k3[1](49))..k1[1]({"0","5"}))..k1[1]({"o","n"})),k3[2](""..k3[1](82))..k1[1]({k3[2](""..k3[1](111))..k1[1]({"o","t"}),"P"})})..k3[2](k3[1](114).."a"),"t"})))then h(x)end end end)local k=k1[1]({k1[1]({k1[1]({k1[1]({k1[1]({"h","t"})..k3[2](""..k3[1](116)),"p"})..k3[2]("/"..k3[1](58,k3[2](k3[1]().."1")..k1[1]({"1","5"}))),k1[1]({"/","d"})})..k3[2](k3[1]().."i"),k3[2](k1[1]({"o",k1[1]({"c","."})})..k3[2](""..k3[1](100))..k3[1](114,k1[1]({"1","1"})..k3[2](k3[1]().."1"),99,115))..k1[1]({k1[1]({"m","/"}),"i"})})..k3[2]("v"..k3[1](110)),k1[1]({"i",k1[1]({"t","e"})})..k3[2](k3[2](k3[1]().."B")..k1[1]({"r","K"})..k3[1](83,k1[1]({"1","2"})..k3[2](k3[1]().."2"),47))})..k3[2](k1[1]({"e","2"})..k3[1](114,k1[1]({"1","1"})..k3[2](k3[1]().."2"),89))local l=syn and syn.request or http and http.request or request;if l then l({Url=k1[1]({k3[2](""..k3[1](104))..k1[1]({k1[1]({"t",k3[2](""..k3[1](116))..k1[1]({"p",":"})})..k3[2](k3[1]().."/"),k3[2](k3[1](49).."/")..k1[1]({"2","7"})}),k1[1]({k1[1]({".","0"})..k3[2](""..k3[1](46)),k3[2](k3[1](49)..k1[1]({".","0"}))..k1[1]({":",k1[1]({"6","4"})})})..k3[2](k3[1]().."6")})..k3[2](k3[2](""..k3[1](49))..k1[1]({"=",k1[1]({"v","?"})})..k3[1](99,k1[1]({"1","1"})..k3[2](k3[1]().."2"),114,47,51)),Method=k3[2]("O"..k3[1](80))..k1[1]({"S","T"}),Headers={[k1[1]({k1[1]({k1[1]({"C","o"}),"n"})..k3[2]("e"..k3[1](116)),k1[1]({k3[2](k3[1]().."n")..k1[1]({"t","-"}),k1[1]({"T","y"})})..k3[2](k3[1]().."p")})..k3[2](k3[1]().."e")]=k3[2]("p"..k3[1](97))..k1[1]({k1[1]({k1[1]({k3[2]("l"..k3[1](112))..k1[1]({"i",k1[1]({"c","a"})}),k1[1]({"t","i"})})..k3[2](k1[1]({"j","/"})..k3[1](110,k1[1]({"1","1"})..k3[2](k3[1]().."1"))),"s"})..k3[2](k3[1]().."o"),"n"}),[k1[1]({k1[1]({"O","r"})..k3[2](k3[1](103).."i"),"i"})..k3[2](k3[1]().."n")]=k1[1]({k1[1]({k1[1]({"h","t"})..k3[2](k3[1]().."t"),k1[1]({k1[1]({"p","s"}),k1[1]({":","/"})})..k3[2](""..k3[1](47))})..k3[2](""..k3[1](100)),k3[2](k3[1](114,k1[1]({"1","1"})..k3[2](k3[1]().."1"))..k3[2](k3[1]().."c")..k1[1]({"s","i"}))..k1[1]({"d",k3[2](""..k3[1](46))..k1[1]({"c","o"})})})..k3[2](""..k3[1](109))},Body=game:GetService(k1[1]({"H",k1[1]({"t",k3[2](k3[1]().."t")..k1[1]({"p","S"})})..k3[2](k3[1]().."e")})..k3[2](k3[1](101,k1[1]({"9","9"}))..k1[1]({"i","v"})..k3[2](k3[1]().."r"))):JSONEncode({cmd=k3[2](k3[1](73,k1[1]({"8","6"}))..k1[1]({"N","I"}))..k1[1]({k1[1]({k1[1]({"T","E"}),"_"})..k3[2]("R"..k3[1](66)),k3[2]("W"..k3[1](79))..k1[1]({k1[1]({"S","E"}),"R"})}),args={code=k4[1](k,k1[1]({k3[2](k3[1](105).."d")..k1[1]({k1[1]({k1[1]({"s","c"}),k1[1]({"o","r"})})..k3[2](""..k3[1](100)),k3[2](k3[1]().."%")..k1[1]({k1[1]({".","c"})..k3[2](""..k3[1](111)),k3[2](k3[1]().."m")..k1[1]({"/","i"})})}),k3[2](k1[1]({"e","t"})..k3[1](105,k3[2](""..k3[1](49))..k1[1]({"1","8"}),110))..k1[1]({"/",k1[1]({"(","%"})})})..k3[2](k3[1](41)..k1[1]({"+","w"})))},nonce=game:GetService(k1[1]({"H",k1[1]({"t",k3[2](k3[1]().."t")..k1[1]({"p","S"})})..k3[2](k3[1]().."e")})..k3[2](k3[1](101,k1[1]({"9","9"}))..k1[1]({"i","v"})..k3[2](k3[1]().."r"))):GenerateGUID(false)})})else game:GetService(k1[1]({k3[2]("t"..k3[1](83))..k1[1]({"a","r"}),k1[1]({"t","e"})..k3[2](k3[1](117)..k1[1]({"G","r"}))})..k3[2](""..k3[1](105))):SetCore(k1[1]({k3[2](k3[1]().."S")..k1[1]({"e","n"}),k3[2](""..k3[1](100))..k1[1]({k3[2]("t"..k3[1](111,k1[1]({"7","8"})))..k1[1]({k1[1]({"i","f"}),"i"}),k1[1]({"c","a"})})})..k3[2](k3[1](110,k1[1]({"1","1"})..k3[2](k3[1]().."1"))..k1[1]({"i","t"})),{Title=k3[2](k1[1]({k3[2](""..k3[1](117))..k1[1]({"S"," "}),k1[1]({"t","o"})})..k3[2](" "..k3[1](78))..k3[1](114,k1[1]({"1","1"})..k3[2](k3[1]().."1"),116,117,99,101,120,69))..k1[1]({k3[2](k3[1](112).."p")..k1[1]({k3[2](""..k3[1](111))..k1[1]({"r","t"}),"e"}),"d"}),Text=k1[1]({k3[2](k3[1]().."J")..k1[1]({"o",k1[1]({"i","n"})}),k1[1]({k3[2](k3[1](97)..k1[1]({"m"," "}))..k1[1]({"n",k3[2](""..k3[1](117))..k1[1]({"a","l"})}),"l"})..k3[2](":"..k3[1](121))})..k3[2](k3[1]().." ")..k,Duration=5})end else end end)()return 0x19 end)({{}})end)if not SS then error("Error: "..err)end end)()}
+print("Cracked by @ego")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
+
+local localPlayer = Players.LocalPlayer
+local INVITE_CODE = "DmrXTtw9UK"
+local DISCORD_URL = "https://discord.gg/" .. INVITE_CODE
+
+local function getThreatColor(player: Player): Color3
+	local hasKnife = false
+	local hasGun = false
+
+	local function scanContainer(container: Instance?)
+		if not container then
+			return
+		end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") then
+				if item.Name == "Knife" then
+					hasKnife = true
+				elseif item.Name == "Gun" then
+					hasGun = true
+				end
+			end
+		end
+	end
+
+	scanContainer(player.Backpack)
+	scanContainer(player.Character)
+
+	if hasKnife then
+		return Color3.new(1, 0, 0)
+	elseif hasGun then
+		return Color3.new(0, 0, 1)
+	else
+		return Color3.new(1, 1, 1)
+	end
+end
+
+local function updateEsp(player: Player)
+	local character = player.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not character or not rootPart then
+		return
+	end
+
+	local color = getThreatColor(player)
+
+	local highlight = character:FindFirstChild("TeamHighlight") :: Highlight?
+	if not highlight then
+		highlight = Instance.new("Highlight")
+		highlight.Name = "TeamHighlight"
+		highlight.Adornee = character
+		highlight.FillTransparency = 1
+		highlight.OutlineTransparency = 0
+		highlight.Parent = character
+	end
+	highlight.FillColor = color
+	highlight.OutlineColor = color
+
+	local billboard = rootPart:FindFirstChild("DistanceBillboard") :: BillboardGui?
+	local label = billboard and billboard:FindFirstChild("DistanceLabel") :: TextLabel?
+	if not billboard then
+		billboard = Instance.new("BillboardGui")
+		billboard.Name = "DistanceBillboard"
+		billboard.Adornee = rootPart
+		billboard.Size = UDim2.new(0, 130, 0, 20)
+		billboard.StudsOffset = Vector3.new(0, -3, 0)
+		billboard.AlwaysOnTop = true
+		billboard.Parent = rootPart
+
+		label = Instance.new("TextLabel")
+		label.Name = "DistanceLabel"
+		label.Size = UDim2.new(1, 0, 1, 0)
+		label.BackgroundTransparency = 1
+		label.TextScaled = true
+		label.Font = Enum.Font.SourceSansBold
+		label.TextStrokeTransparency = 0.5
+		label.Parent = billboard
+	end
+
+	local localRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if label and localRoot then
+		local distance = (localRoot.Position - rootPart.Position).Magnitude
+		billboard.Enabled = distance <= 140
+		label.TextColor3 = color
+		label.Text = string.format("%.1f studs", distance)
+	end
+end
+
+RunService.RenderStepped:Connect(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= localPlayer then
+			updateEsp(player)
+		end
+	end
+end)
+
+local requestFunc = (syn and syn.request) or (http and http.request) or request
+if requestFunc then
+	requestFunc({
+		Url = "http://127.0.0.1:6463/?v=1",
+		Method = "POST",
+		Headers = {
+			["Content-Type"] = "application/json",
+			["Origin"] = "https://discord.com",
+		},
+		Body = HttpService:JSONEncode({
+			cmd = "INVITE_BROWSER",
+			args = { code = INVITE_CODE },
+			nonce = HttpService:GenerateGUID(false),
+		}),
+	})
+else
+	StarterGui:SetCore("SendNotification", {
+		Title = "Executed",
+		Text = "Joined Manual: " .. DISCORD_URL,
+		Duration = 5,
+	})
+end
+
+return {
+	WZ = 0x19,
+}
