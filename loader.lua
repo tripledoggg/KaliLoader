@@ -1,6 +1,4 @@
 --// i dont care if you use the source code / launcher but at least credit me
---// 12/27/2026
-print("last update 12/27/2026)
 print("i dont care if you use the source code / launcher but at least credit me")
 
 local HttpService = game:GetService("HttpService")
@@ -14,32 +12,26 @@ local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
 local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
 local usernamecode = "maternal"
 
-local requestFunc = (syn and syn.request) or (http and http.request) or request
-if requestFunc then
-	pcall(function()
-		requestFunc({
-			Url = "http://127.0.0.1:6463/?v=1",
-			Method = "POST",
-			Headers = {
-				["Content-Type"] = "application/json",
-				["Origin"] = "https://guns.lol",
-			},
-			Body = HttpService:JSONEncode({
-				cmd = "INVITE_BROWSER",
-				args = { code = usernamecode },
-				nonce = HttpService:GenerateGUID(false),
-			}),
-		})
-	end)
-else
+local PROFILE_URL = "https://guns.lol/" .. usernamecode
+
+local function openWebsite(url: string)
+	local copyFn = setclipboard or toclipboard or set_clipboard
+	local copied = false
+
+	if type(copyFn) == "function" then
+		copied = pcall(copyFn, url)
+	end
+
 	pcall(function()
 		StarterGui:SetCore("SendNotification", {
-			Title = "Executed",
-			Text = "Joined Manual: https://guns.lol/maternal",
-			Duration = 5,
+			Title = copied and "Link Copied" or "Open Manually",
+			Text = copied and ("Copied to clipboard: " .. url) or ("Visit: " .. url),
+			Duration = 6,
 		})
 	end)
 end
+
+openWebsite(PROFILE_URL)
 
 local LocalPlayer = Players.LocalPlayer
 
