@@ -1,5 +1,6 @@
 --// i dont care if you use the source code / launcher but at least credit me
 --// 12/27/2026
+print("last update 12/27/2026)
 print("i dont care if you use the source code / launcher but at least credit me")
 
 local HttpService = game:GetService("HttpService")
