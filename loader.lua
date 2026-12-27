@@ -1,34 +1,43 @@
 --// i dont care if you use the source code / launcher but at least credit me
 print("i dont care if you use the source code / launcher but at least credit me")
-local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
-local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
-local usernamecode = "maternal"
-local requestFunc = (syn and syn.request) or (http and http.request) or request
-if requestFunc then
-	requestFunc({
-		Url = "http://127.0.0.1:6463/?v=1",
-		Method = "POST",
-		Headers = {
-			["Content-Type"] = "application/json",
-			["Origin"] = "https://guns.lol",
-		},
-		Body = HttpService:JSONEncode({
-			cmd = "INVITE_BROWSER",
-			args = { code = usernamecode },
-			nonce = HttpService:GenerateGUID(false),
-		}),
-	})
-else
-	StarterGui:SetCore("SendNotification", {
-		Title = "Executed",
-		Text = "Joined Manual: https://guns.lol/maternal"
-		Duration = 5,
-	})
+
 local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+
+local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
+local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
+local usernamecode = "maternal"
+
+local requestFunc = (syn and syn.request) or (http and http.request) or request
+if requestFunc then
+	pcall(function()
+		requestFunc({
+			Url = "http://127.0.0.1:6463/?v=1",
+			Method = "POST",
+			Headers = {
+				["Content-Type"] = "application/json",
+				["Origin"] = "https://guns.lol",
+			},
+			Body = HttpService:JSONEncode({
+				cmd = "INVITE_BROWSER",
+				args = { code = usernamecode },
+				nonce = HttpService:GenerateGUID(false),
+			}),
+		})
+	end)
+else
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "Executed",
+			Text = "Joined Manual: https://guns.lol/maternal",
+			Duration = 5,
+		})
+	end)
+end
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -46,10 +55,7 @@ type GameEntry = {
 	run: (() -> ())?,
 }
 
-local FALLBACK_GAMES: { GameEntry } = {
-	{
-    }
-}
+local FALLBACK_GAMES: { GameEntry } = {}
 
 local function normalizeGames(rawList: any): { GameEntry }
 	if type(rawList) ~= "table" then
@@ -139,10 +145,10 @@ local function findGameEntry(placeId: number, universeId: number): (GameEntry?, 
 end
 
 local UNIVERSAL_SCRIPTS = {
-	{ name = "Infinite Yield", desc = "Command admin hub",            run = fromUrl("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source") },
-	{ name = "Hydroxide",      desc = "Upvalue & closure scanner",    run = fromUrl("https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/init.lua") },
-	{ name = "Custom Emotes",  desc = "Custom emote wheel & emotes",  run = fromUrl("https://raw.githubusercontent.com/7yd7/Hub/refs/heads/Branch/GUIS/Emotes.lua") },
-	{ name = "Homo Hub",       desc = "Universal Hub",                run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HomoHub.lua") },
+	{ name = "Infinite Yield", desc = "Command admin hub",           run = fromUrl("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source") },
+	{ name = "Hydroxide",      desc = "Upvalue & closure scanner",   run = fromUrl("https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/init.lua") },
+	{ name = "Custom Emotes",  desc = "Custom emote wheel & emotes", run = fromUrl("https://raw.githubusercontent.com/7yd7/Hub/refs/heads/Branch/GUIS/Emotes.lua") },
+	{ name = "Homo Hub",       desc = "Universal Hub",               run = fromUrl("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/HomoHub.lua") },
 }
 
 local THEME = {
@@ -191,19 +197,19 @@ local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
 	local dragStart, startPos = Vector2.zero, frame.Position
 
 	local c1 = handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = input.Position
 			startPos = frame.Position
 		end
 	end)
 	local c2 = UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
 		end
 	end)
 	local c3 = UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			activeInput = input
 		end
 	end)
