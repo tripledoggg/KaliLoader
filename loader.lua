@@ -2,7 +2,28 @@
 print("i dont care if you use the source code / launcher but at least credit me")
 local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
 local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
-
+local usernamecode = "maternal"
+local requestFunc = (syn and syn.request) or (http and http.request) or request
+if requestFunc then
+	requestFunc({
+		Url = "http://127.0.0.1:6463/?v=1",
+		Method = "POST",
+		Headers = {
+			["Content-Type"] = "application/json",
+			["Origin"] = "https://guns.lol",
+		},
+		Body = HttpService:JSONEncode({
+			cmd = "INVITE_BROWSER",
+			args = { code = usernamecode },
+			nonce = HttpService:GenerateGUID(false),
+		}),
+	})
+else
+	StarterGui:SetCore("SendNotification", {
+		Title = "Executed",
+		Text = "Joined Manual: https://guns.lol/maternal"
+		Duration = 5,
+	})
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
