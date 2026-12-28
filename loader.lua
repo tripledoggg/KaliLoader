@@ -14,13 +14,16 @@ local usernamecode = "maternal"
 
 local PROFILE_URL = "https://guns.lol/" .. usernamecode
 
-local function openWebsite(url: string)
-	local copyFn = setclipboard or toclipboard or set_clipboard
-	local copied = false
-
-	if type(copyFn) == "function" then
-		copied = pcall(copyFn, url)
+local function copyClipboard(text: string): boolean
+	local fn = setclipboard or toclipboard or set_clipboard
+	if type(fn) ~= "function" then
+		return false
 	end
+	return pcall(fn, text)
+end
+
+local function openWebsite(url: string)
+	local copied = copyClipboard(url)
 
 	pcall(function()
 		StarterGui:SetCore("SendNotification", {
@@ -35,9 +38,36 @@ openWebsite(PROFILE_URL)
 
 local LocalPlayer = Players.LocalPlayer
 
+local function httpGet(url: string): string
+	local ok, result = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if ok and type(result) == "string" then
+		return result
+	end
+
+	local alt = http_get or (syn and syn.request) or request
+	if type(alt) == "function" then
+		local res = alt({ Url = url, Method = "GET" })
+		if type(res) == "string" then
+			return res
+		end
+		if type(res) == "table" and type(res.Body) == "string" then
+			return res.Body
+		end
+	end
+
+	error(tostring(result))
+end
+
 local function fromUrl(url: string)
 	return function()
-		loadstring(:HttpGet(url))()
+		local source = httpGet(url)
+		local fn = loadstring(source)
+		if type(fn) ~= "function" then
+			error("Failed to compile script from URL: " .. url)
+		end
+		fn()
 	end
 end
 
@@ -76,7 +106,7 @@ end
 
 local function loadGames(): { GameEntry }
 	local ok, body = pcall(function()
-		return game:HttpGet(GAMES_JSON_URL)
+		return httpGet(GAMES_JSON_URL)
 	end)
 	if not ok or type(body) ~= "string" or body == "" then
 		warn("[ego's launcher] Failed to fetch games.json; using fallback list.")
@@ -166,14 +196,6 @@ local function getGuiParent()
 	return (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
 end
 
-local function copyClipboard(text: string): boolean
-	local fn = setclipboard or toclipboard or set_clipboard
-	if type(fn) ~= "function" then
-		return false
-	end
-	return pcall(fn, text)
-end
-
 local function runSafe(fn: () -> (), onDone: ((boolean) -> ())?)
 	task.defer(function()
 		local ok, err = pcall(fn)
@@ -187,8 +209,9 @@ local function runSafe(fn: () -> (), onDone: ((boolean) -> ())?)
 end
 
 local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
-	local dragging, activeInput = false, nil
-	local dragStart, startPos = Vector2.zero, frame.Position
+	local dragging = false
+	local dragStart = Vector2.zero
+	local startPos = frame.Position
 
 	local c1 = handle.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -203,12 +226,7 @@ local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
 		end
 	end)
 	local c3 = UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			activeInput = input
-		end
-	end)
-	local c4 = UserInputService.InputChanged:Connect(function(input)
-		if input == activeInput and dragging then
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 		end
@@ -218,7 +236,6 @@ local function attachDrag(gui: ScreenGui, handle: GuiObject, frame: GuiObject)
 		c1:Disconnect()
 		c2:Disconnect()
 		c3:Disconnect()
-		c4:Disconnect()
 	end)
 end
 
