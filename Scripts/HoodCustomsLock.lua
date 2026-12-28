@@ -173,7 +173,7 @@ local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	end)
 end
 
--- World tracer
+-- World tracer (direct line from origin/player to each targeted player; supports multi-target)
 local existingFolder = workspace:FindFirstChild("AimlockWorldTracers")
 if existingFolder then existingFolder:Destroy() end
 
@@ -196,55 +196,44 @@ local originAttachment = Instance.new("Attachment")
 originAttachment.Name = "OriginAtt"
 originAttachment.Parent = originPart
 
-local tracerBeam = Instance.new("Beam")
-tracerBeam.Name = "TracerBeam"
-tracerBeam.Attachment0 = originAttachment
-tracerBeam.FaceCamera = true
-tracerBeam.LightEmission = 1
-tracerBeam.LightInfluence = 0
-tracerBeam.Transparency = NumberSequence.new(0)
-tracerBeam.Width0 = SETTINGS.tracerWidth
-tracerBeam.Width1 = SETTINGS.tracerWidth
-tracerBeam.Color = ColorSequence.new(SETTINGS.tracerColor)
-tracerBeam.Enabled = false
-tracerBeam.Parent = tracerFolder
+local tracerLines: { [Player]: { beam: Beam, att: Attachment?, char: Model?, color: Color3?, width: number? } } = {}
 
-local currentTracerAttachment: Attachment? = nil
-local lastTracerColor: Color3? = nil
-local lastTracerWidth: number? = nil
-
-local function clearTracerBeam()
-	tracerBeam.Enabled = false
-	tracerBeam.Attachment1 = nil
-	currentTracerAttachment = nil
+local function removeTracerLine(p: Player)
+	local entry = tracerLines[p]
+	if not entry then return end
+	if entry.beam then entry.beam:Destroy() end
+	if entry.att and entry.att.Parent then entry.att:Destroy() end
+	tracerLines[p] = nil
 end
 
-local function updateWorldTracer(char: Model?)
-	if not SETTINGS.tracerEnabled or not char then
-		clearTracerBeam()
+local function clearTracerBeams()
+	for p in pairs(tracerLines) do
+		removeTracerLine(p)
+	end
+end
+
+local function syncWorldTracers(targets: { Player })
+	if not SETTINGS.tracerEnabled or #targets == 0 then
+		clearTracerBeams()
 		return
 	end
 	local cam = workspace.CurrentCamera
 	if not cam then
-		clearTracerBeam()
-		return
-	end
-	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-	if not root or not humanoid or humanoid.Health <= 0 then
-		clearTracerBeam()
+		clearTracerBeams()
 		return
 	end
 
-	local att = currentTracerAttachment
-	if not att or att.Parent ~= root then
-		att = root:FindFirstChild("AimlockTracerAtt") :: Attachment?
-		if not att then
-			att = Instance.new("Attachment")
-			att.Name = "AimlockTracerAtt"
-			att.Parent = root
+	local wanted: { [Player]: boolean } = {}
+	for _, p in ipairs(targets) do
+		wanted[p] = true
+	end
+
+	for p, entry in pairs(tracerLines) do
+		local char = p.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not wanted[p] or not char or entry.char ~= char or not hum or hum.Health <= 0 then
+			removeTracerLine(p)
 		end
-		currentTracerAttachment = att
 	end
 
 	local vp = cam.ViewportSize
@@ -254,18 +243,59 @@ local function updateWorldTracer(char: Model?)
 	local ray = cam:ViewportPointToRay(screenOrigin.X, screenOrigin.Y)
 	originPart.CFrame = CFrame.new(ray.Origin + ray.Direction * 1.5)
 
-	tracerBeam.Attachment0 = originAttachment
-	tracerBeam.Attachment1 = att
-	if lastTracerColor ~= SETTINGS.tracerColor then
-		lastTracerColor = SETTINGS.tracerColor
-		tracerBeam.Color = ColorSequence.new(SETTINGS.tracerColor)
+	for _, p in ipairs(targets) do
+		local char = p.Character
+		local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")) :: BasePart?
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not char or not root or not hum or hum.Health <= 0 then continue end
+
+		local entry = tracerLines[p]
+		if not entry then
+			local att = Instance.new("Attachment")
+			att.Name = "AimlockTracerAtt"
+			att.Parent = root
+
+			local beam = Instance.new("Beam")
+			beam.Name = "TracerBeam"
+			beam.Attachment0 = originAttachment
+			beam.Attachment1 = att
+			beam.FaceCamera = true
+			beam.LightEmission = 1
+			beam.LightInfluence = 0
+			beam.Transparency = NumberSequence.new(0)
+			beam.Width0 = SETTINGS.tracerWidth
+			beam.Width1 = SETTINGS.tracerWidth
+			beam.Color = ColorSequence.new(SETTINGS.tracerColor)
+			beam.Parent = tracerFolder
+
+			entry = {
+				beam = beam,
+				att = att,
+				char = char,
+				color = SETTINGS.tracerColor,
+				width = SETTINGS.tracerWidth,
+			}
+			tracerLines[p] = entry
+		else
+			if not entry.att or entry.att.Parent ~= root then
+				if entry.att and entry.att.Parent then entry.att:Destroy() end
+				local att = Instance.new("Attachment")
+				att.Name = "AimlockTracerAtt"
+				att.Parent = root
+				entry.att = att
+				entry.beam.Attachment1 = att
+			end
+			if entry.color ~= SETTINGS.tracerColor then
+				entry.color = SETTINGS.tracerColor
+				entry.beam.Color = ColorSequence.new(SETTINGS.tracerColor)
+			end
+			if entry.width ~= SETTINGS.tracerWidth then
+				entry.width = SETTINGS.tracerWidth
+				entry.beam.Width0 = SETTINGS.tracerWidth
+				entry.beam.Width1 = SETTINGS.tracerWidth
+			end
+		end
 	end
-	if lastTracerWidth ~= SETTINGS.tracerWidth then
-		lastTracerWidth = SETTINGS.tracerWidth
-		tracerBeam.Width0 = SETTINGS.tracerWidth
-		tracerBeam.Width1 = SETTINGS.tracerWidth
-	end
-	tracerBeam.Enabled = true
 end
 
 -- Player Chams (Highlight + optional name board when weapon is equipped)
@@ -386,8 +416,8 @@ local function isVisible(cam: Camera, myChar: Model?, targetPart: BasePart): boo
 	return workspace:Raycast(cam.CFrame.Position, dir, sharedRayParams) == nil
 end
 
--- Whitelist ONLY applies when enforceWhitelist == true (LOCK); ESP/Tracers use targeting without whitelist
-local function getRankedPlayers(maxCount: number, enforceWhitelist: boolean): { { player: Player, part: BasePart, dist: number } }
+-- Lock candidate selection: cursor proximity + optional whitelist
+local function getLockCandidates(maxCount: number, enforceWhitelist: boolean): { { player: Player, part: BasePart, dist: number } }
 	local cam = workspace.CurrentCamera
 	if not cam then return {} end
 
@@ -420,9 +450,44 @@ local function getRankedPlayers(maxCount: number, enforceWhitelist: boolean): { 
 	end)
 
 	local out = {}
-	local limit = math.min(maxCount, #candidates)
-	for i = 1, limit do
+	for i = 1, math.min(maxCount, #candidates) do
 		table.insert(out, candidates[i])
+	end
+	return out
+end
+
+-- Targeting list for ESP/Chams + Tracers: 3D world-distance targeting (NO cursor/screen check, NO whitelist)
+local function getTargetingPlayers(maxCount: number): { Player }
+	local myChar = player.Character
+	local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Head")) :: BasePart?
+	local cam = workspace.CurrentCamera
+	local originPos = myRoot and myRoot.Position or (cam and cam.CFrame.Position)
+	if not originPos then return {} end
+
+	local candidates = {}
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v == player then continue end
+		if SETTINGS.teamCheck and player.Team and v.Team == player.Team then continue end
+
+		local char = v.Character
+		if not char then continue end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local part = (char:FindFirstChild(TARGET_PART) or char:FindFirstChild("HumanoidRootPart")) :: BasePart?
+		if not hum or hum.Health <= 0 or not part then continue end
+
+		local worldDist = (part.Position - originPos).Magnitude
+		if worldDist <= MAX_DISTANCE and isVisible(cam :: Camera, myChar, part) then
+			table.insert(candidates, { player = v, dist = worldDist })
+		end
+	end
+
+	table.sort(candidates, function(a, b)
+		return a.dist < b.dist
+	end)
+
+	local out = {}
+	for i = 1, math.min(maxCount, #candidates) do
+		table.insert(out, candidates[i].player)
 	end
 	return out
 end
@@ -779,6 +844,7 @@ local function createPanelUi()
 
 	-- TARGETTING TAB
 	local targetTab = tabFrames.TARGETTING
+	addStepperRow(targetTab, "Target Count", 1, 8, 1, SETTINGS.multiTargetCount, "%d", function(v) SETTINGS.multiTargetCount = v end)
 	addCheckRow(targetTab, "Whitelist Only (Lock)", SETTINGS.whitelistEnabled, function(v) SETTINGS.whitelistEnabled = v end)
 	addCheckRow(targetTab, "Wall-Check", SETTINGS.wallCheck, function(v) SETTINGS.wallCheck = v end)
 	addCheckRow(targetTab, "Team-Check", SETTINGS.teamCheck, function(v) SETTINGS.teamCheck = v end)
@@ -918,14 +984,13 @@ local function createPanelUi()
 
 	-- VISUALS TAB
 	local visTab = tabFrames.VISUALS
-	addCheckRow(visTab, "Tracer Beam", SETTINGS.tracerEnabled, function(v) SETTINGS.tracerEnabled = v; if not v then clearTracerBeam() end end)
+	addCheckRow(visTab, "Tracer Beam", SETTINGS.tracerEnabled, function(v) SETTINGS.tracerEnabled = v; if not v then clearTracerBeams() end end)
 	addStepperRow(visTab, "Beam Width", 0.02, 0.40, 0.02, SETTINGS.tracerWidth, "%.2f", function(v) SETTINGS.tracerWidth = v end)
 	addCheckRow(visTab, "Origin Center", SETTINGS.tracerFromCenter, function(v) SETTINGS.tracerFromCenter = v end)
 
 	-- CHAMS TAB
 	local chamTab = tabFrames.CHAMS
 	addCheckRow(chamTab, "Player Chams", SETTINGS.chamEnabled, function(v) SETTINGS.chamEnabled = v; if not v then clearAllChams() end end)
-	addStepperRow(chamTab, "Cham Targets", 1, 8, 1, SETTINGS.multiTargetCount, "%d", function(v) SETTINGS.multiTargetCount = v end)
 
 	-- THEMES TAB
 	local themeTab = tabFrames.THEMES
@@ -1011,14 +1076,14 @@ local function createPanelUi()
 
 	return {
 		setVisible = setVisible,
-		updateHud = function(isLocked: boolean, name: string?, chamCount: number, lastName: string?)
+		updateHud = function(isLocked: boolean, name: string?, targetCount: number, lastName: string?)
 			addLastBtn.Text = lastName and ("Toggle Last Locked: " .. lastName) or "Toggle Last Locked: None"
 			if isLocked and name then
-				miniStatus.Text = string.format("Lock: ON (%s) | Chams: %d", name, chamCount)
+				miniStatus.Text = string.format("Lock: ON (%s) | Targets: %d", name, targetCount)
 				miniStatus.TextColor3 = THEME.Success
 				miniBox.BorderColor3 = THEME.Success
 			else
-				miniStatus.Text = string.format("Lock: OFF | Chams: %d", chamCount)
+				miniStatus.Text = string.format("Lock: OFF | Targets: %d", targetCount)
 				miniStatus.TextColor3 = THEME.Muted
 				miniBox.BorderColor3 = THEME.Border
 			end
@@ -1030,6 +1095,7 @@ local ui = createPanelUi()
 
 Players.PlayerRemoving:Connect(function(p)
 	removeCham(p)
+	removeTracerLine(p)
 	shotRollCache[p] = nil
 	if p == lastLockedPlayer then lastLockedPlayer = nil end
 	if lockTarget and p.Character and lockTarget:IsDescendantOf(p.Character) then
@@ -1042,7 +1108,7 @@ UIS.InputBegan:Connect(function(input, gameProcessed)
 	if input.KeyCode == LOCK_KEY then
 		locked = not locked
 		if locked then
-			local ranked = getRankedPlayers(1, true)
+			local ranked = getLockCandidates(1, true)
 			lockTarget = ranked[1] and ranked[1].part or nil
 			if ranked[1] then
 				lastLockedPlayer = ranked[1].player
@@ -1058,7 +1124,6 @@ end)
 local lastScanTick = 0
 local lastUiTick = 0
 local lastCachePrune = 0
-local visualRanked = {}
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
@@ -1072,19 +1137,17 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Targeting for Chams/Tracers ignores whitelist so visuals always track nearest targets
+	-- Targeting list for Chams/ESP + Tracers: 3D world distance, independent of cursor and whitelist
 	if (now - lastScanTick) >= 0.066 then
 		lastScanTick = now
-		visualRanked = getRankedPlayers(math.max(1, SETTINGS.multiTargetCount), false)
-		table.clear(targetedPlayers)
-		for _, entry in ipairs(visualRanked) do
-			table.insert(targetedPlayers, entry.player)
-		end
+		targetedPlayers = getTargetingPlayers(math.max(1, SETTINGS.multiTargetCount))
 		syncChams(targetedPlayers, hasWeaponEquipped())
+		syncWorldTracers(targetedPlayers)
 	end
 
+	-- Lock uses cursor proximity (and whitelist when enabled)
 	if locked then
-		local lockCandidates = getRankedPlayers(1, true)
+		local lockCandidates = getLockCandidates(1, true)
 		local char = lockTarget and lockTarget.Parent
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local owner = char and Players:GetPlayerFromCharacter(char)
@@ -1109,10 +1172,6 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 	end
-
-	-- Tracer follows targeting (visualRanked), not whitelist
-	local activeChar = (visualRanked[1] and visualRanked[1].player.Character) or nil
-	updateWorldTracer(activeChar)
 
 	if ui and (now - lastUiTick) >= 0.1 then
 		lastUiTick = now
