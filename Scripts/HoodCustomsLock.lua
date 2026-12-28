@@ -28,6 +28,7 @@ local COLOR_PRESETS = {
 }
 
 local SETTINGS = {
+	performanceMode = true,
 	smoothingEnabled = false,
 	smoothing = 0.22,
 	chanceEnabled = false,
@@ -46,7 +47,7 @@ local SETTINGS = {
 	tracerColor = COLOR_PRESETS[1].color,
 	tracerWidth = 0.08,
 	tracerFromCenter = false,
-	tracerSmoothing = 0.35,
+	tracerSmoothing = 0.22,
 }
 
 local THEME = {
@@ -197,7 +198,7 @@ local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	end)
 end
 
--- World tracer (per-frame origin + smoothed end-anchor so beams never skip)
+-- World tracer
 local existingFolder = workspace:FindFirstChild("AimlockWorldTracers")
 if existingFolder then existingFolder:Destroy() end
 
@@ -228,7 +229,7 @@ local tracerLines: {
 		char: Model?,
 		color: Color3?,
 		width: number?,
-		hasPos: boolean,
+		smoothPos: Vector3?,
 	},
 } = {}
 
@@ -246,7 +247,7 @@ local function clearTracerBeams()
 	end
 end
 
-local function stepWorldTracers(targets: { Player }, dt: number)
+local function stepWorldTracers(targets: { Player }, dt: number, isPerfTick: boolean)
 	if not SETTINGS.tracerEnabled or #targets == 0 then
 		if next(tracerLines) ~= nil then
 			clearTracerBeams()
@@ -278,7 +279,7 @@ local function stepWorldTracers(targets: { Player }, dt: number)
 	local ray = cam:ViewportPointToRay(screenOrigin.X, screenOrigin.Y)
 	originPart.CFrame = CFrame.new(ray.Origin + ray.Direction * 1.5)
 
-	local alpha = math.clamp(SETTINGS.tracerSmoothing * dt * 60, 0.15, 1)
+	local alpha = math.clamp(SETTINGS.tracerSmoothing * dt * 60, 0.08, 1)
 
 	for _, p in ipairs(targets) do
 		local char = p.Character
@@ -324,14 +325,18 @@ local function stepWorldTracers(targets: { Player }, dt: number)
 				char = char,
 				color = SETTINGS.tracerColor,
 				width = SETTINGS.tracerWidth,
-				hasPos = true,
+				smoothPos = root.Position,
 			}
 			tracerLines[p] = entry
 		else
-			local currentPos = entry.endPart.Position
-			local targetPos = root.Position
-			local nextPos = currentPos:Lerp(targetPos, alpha)
-			entry.endPart.CFrame = CFrame.new(nextPos)
+			-- In Performance Mode, only advance tracer positions on throttled ticks,
+			-- but lerp smoothPos so it glides instead of snapping around.
+			if not SETTINGS.performanceMode or isPerfTick then
+				local prev = entry.smoothPos or entry.endPart.Position
+				local nextPos = prev:Lerp(root.Position, alpha)
+				entry.smoothPos = nextPos
+				entry.endPart.CFrame = CFrame.new(nextPos)
+			end
 
 			if entry.color ~= SETTINGS.tracerColor then
 				entry.color = SETTINGS.tracerColor
@@ -346,7 +351,7 @@ local function stepWorldTracers(targets: { Player }, dt: number)
 	end
 end
 
--- Player Chams (Highlight + optional name board when weapon is equipped)
+-- Player Chams
 local chamRigs: { [Player]: { char: Model, highlight: Highlight, billboard: BillboardGui?, nameLbl: TextLabel?, lastColor: Color3? } } = {}
 
 local function removeCham(p: Player)
@@ -924,6 +929,7 @@ local function createPanelUi()
 
 	-- COMBAT TAB
 	local combatTab = tabFrames.COMBAT
+	addCheckRow(combatTab, "Performance Mode (Throttled + Smooth)", SETTINGS.performanceMode, function(v) SETTINGS.performanceMode = v end)
 	addCheckRow(combatTab, "Smoothing", SETTINGS.smoothingEnabled, function(v) SETTINGS.smoothingEnabled = v end)
 	addStepperRow(combatTab, "Smooth Factor", 0.05, 0.90, 0.05, SETTINGS.smoothing, "%.2f", function(v) SETTINGS.smoothing = v end)
 	addCheckRow(combatTab, "Hit Chance", SETTINGS.chanceEnabled, function(v) SETTINGS.chanceEnabled = v; table.clear(shotRollCache) end)
@@ -1229,9 +1235,11 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Fast targeting & cham refresh (~30 Hz), while tracers update every single frame
-	if (now - lastScanTick) >= 0.033 then
+	local scanInterval = SETTINGS.performanceMode and 0.066 or 0.016
+	local isPerfTick = false
+	if (now - lastScanTick) >= scanInterval then
 		lastScanTick = now
+		isPerfTick = true
 		targetedPlayers = getTargetingPlayers(math.max(1, SETTINGS.multiTargetCount))
 
 		local weaponActive = hasWeaponEquipped()
@@ -1248,7 +1256,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	stepWorldTracers(activeTracerTargets, dt)
+	stepWorldTracers(activeTracerTargets, dt, isPerfTick)
 
 	if locked then
 		local lockCandidates = getLockCandidates(1, true)
