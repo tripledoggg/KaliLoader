@@ -4,15 +4,15 @@ local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
 local mouse = player:GetMouse()
 
 local locked = false
-local target = nil
+local lockTarget: BasePart? = nil
+local lastLockedPlayer: Player? = nil
+local targetedPlayers: { Player } = {}
 local menuVisible = true
+local minimized = false
 local activeTab = "COMBAT"
-local tracerFilterText = ""
-local espFilterText = ""
 
 local LOCK_KEY = Enum.KeyCode.C
 local HIDE_KEY = Enum.KeyCode.RightShift
@@ -28,61 +28,92 @@ local COLOR_PRESETS = {
 }
 
 local SETTINGS = {
-	smoothingEnabled = true,
+	smoothingEnabled = false,
 	smoothing = 0.22,
-	chanceEnabled = true,
+	chanceEnabled = false,
 	hitChance = 50,
 	missOffset = 0.65,
-	espEnabled = true,
-	espBox = true,
-	espBones = true,
-	espGear = true,
-	tracerEnabled = true,
+	wallCheck = false,
+	teamCheck = false,
+	whitelistEnabled = false,
+	whitelistEntries = {} :: { string },
+	multiTargetCount = 3,
+	chamEnabled = false,
+	chamColor = COLOR_PRESETS[2].color,
+	tracerEnabled = false,
 	tracerColor = COLOR_PRESETS[1].color,
-	espColor = COLOR_PRESETS[2].color,
 	tracerWidth = 0.08,
 	tracerFromCenter = false,
-	showTracerName = true,
 }
 
 local THEME = {
-	CardBg = Color3.fromRGB(22, 24, 30),
-	InputBg = Color3.fromRGB(34, 37, 46),
-	Border = Color3.fromRGB(255, 110, 60),
+	WindowBg = Color3.fromRGB(15, 16, 22),
+	SidebarBg = Color3.fromRGB(22, 24, 33),
+	RowBg = Color3.fromRGB(10, 11, 15),
+	ValueBg = Color3.fromRGB(245, 247, 252),
+	Border = Color3.fromRGB(36, 39, 52),
 	Accent = Color3.fromRGB(255, 110, 60),
-	Text = Color3.fromRGB(240, 242, 248),
-	Muted = Color3.fromRGB(195, 200, 214),
+	Text = Color3.fromRGB(238, 241, 248),
+	Muted = Color3.fromRGB(145, 152, 172),
 	Success = Color3.fromRGB(67, 181, 129),
 }
 
 local rng = Random.new()
 local shotRollCache = {}
 
-local function trim(s: string): string
-	return s:match("^%s*(.-)%s*$") or ""
+local sharedRayParams = RaycastParams.new()
+sharedRayParams.FilterType = Enum.RaycastFilterType.Exclude
+sharedRayParams.IgnoreWater = true
+local rayFilterList: { Instance } = {}
+
+local function parseWhitelist(raw: string): { string }
+	local out = {}
+	local seen = {}
+	for token in string.gmatch(string.lower(raw), "[^,%s;]+") do
+		if not seen[token] then
+			seen[token] = true
+			table.insert(out, token)
+		end
+	end
+	return out
+end
+
+local function isWhitelisted(p: Player): boolean
+	if not SETTINGS.whitelistEnabled or #SETTINGS.whitelistEntries == 0 then
+		return true
+	end
+	local nameLower = string.lower(p.Name)
+	local dispLower = string.lower(p.DisplayName)
+	for _, entry in ipairs(SETTINGS.whitelistEntries) do
+		if string.find(nameLower, entry, 1, true) or string.find(dispLower, entry, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function hasWeaponEquipped(): boolean
+	local char = player.Character
+	return char ~= nil and char:FindFirstChildOfClass("Tool") ~= nil
 end
 
 local function getGuiParent()
 	local candidates = {}
-
 	if type(gethui) == "function" then
 		local ok, hui = pcall(gethui)
 		if ok and typeof(hui) == "Instance" then
 			table.insert(candidates, hui)
 		end
 	end
-
 	table.insert(candidates, CoreGui)
-
 	if player then
 		local ok, pg = pcall(function()
-			return player:WaitForChild("PlayerGui", 3)
+			return player:WaitForChild("PlayerGui", 2)
 		end)
 		if ok and pg then
 			table.insert(candidates, pg)
 		end
 	end
-
 	for _, candidate in ipairs(candidates) do
 		local testGui = Instance.new("ScreenGui")
 		testGui.Name = "__AimlockParentTest"
@@ -95,7 +126,6 @@ local function getGuiParent()
 			return candidate
 		end
 	end
-
 	return nil
 end
 
@@ -103,35 +133,50 @@ local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	local dragging = false
 	local dragStart = Vector2.zero
 	local startPos = UDim2.new()
+	local moveConn: RBXScriptConnection? = nil
+	local endConn: RBXScriptConnection? = nil
+
+	dragHandle.Active = true
 
 	dragHandle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = targetFrame.Position
-
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
 		end
-	end)
+		dragging = true
+		dragStart = input.Position
+		startPos = targetFrame.Position
 
-	UIS.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
-			local delta = input.Position - dragStart
-			targetFrame.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
-			)
-		end
+		if moveConn then moveConn:Disconnect() end
+		if endConn then endConn:Disconnect() end
+
+		moveConn = UIS.InputChanged:Connect(function(moveInput)
+			if not dragging then return end
+			if moveInput.UserInputType ~= Enum.UserInputType.MouseMovement and moveInput.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			local delta = moveInput.Position - dragStart
+			local cam = workspace.CurrentCamera
+			local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+			local maxW = math.max(4, vp.X - math.min(targetFrame.AbsoluteSize.X, vp.X - 40))
+			local nextX = math.clamp(startPos.X.Offset + delta.X, 4, maxW)
+			local nextY = math.clamp(startPos.Y.Offset + delta.Y, 4, math.max(4, vp.Y - 42))
+			targetFrame.Position = UDim2.fromOffset(nextX, nextY)
+		end)
+
+		endConn = UIS.InputEnded:Connect(function(endInput)
+			if endInput == input or endInput.UserInputType == Enum.UserInputType.MouseButton1 or endInput.UserInputType == Enum.UserInputType.Touch then
+				dragging = false
+				if moveConn then moveConn:Disconnect() moveConn = nil end
+				if endConn then endConn:Disconnect() endConn = nil end
+			end
+		end)
 	end)
 end
 
--- World-anchored 3D tracer (Beam between Attachments; zero 2D screen math)
+-- World tracer
+local existingFolder = workspace:FindFirstChild("AimlockWorldTracers")
+if existingFolder then existingFolder:Destroy() end
+
 local tracerFolder = Instance.new("Folder")
 tracerFolder.Name = "AimlockWorldTracers"
 tracerFolder.Parent = workspace
@@ -144,6 +189,7 @@ originPart.Anchored = true
 originPart.CanCollide = false
 originPart.CanQuery = false
 originPart.CanTouch = false
+originPart.CastShadow = false
 originPart.Parent = tracerFolder
 
 local originAttachment = Instance.new("Attachment")
@@ -164,6 +210,8 @@ tracerBeam.Enabled = false
 tracerBeam.Parent = tracerFolder
 
 local currentTracerAttachment: Attachment? = nil
+local lastTracerColor: Color3? = nil
+local lastTracerWidth: number? = nil
 
 local function clearTracerBeam()
 	tracerBeam.Enabled = false
@@ -176,7 +224,11 @@ local function updateWorldTracer(char: Model?)
 		clearTracerBeam()
 		return
 	end
-
+	local cam = workspace.CurrentCamera
+	if not cam then
+		clearTracerBeam()
+		return
+	end
 	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
 	if not root or not humanoid or humanoid.Health <= 0 then
@@ -184,294 +236,199 @@ local function updateWorldTracer(char: Model?)
 		return
 	end
 
-	local att = root:FindFirstChild("AimlockTracerAtt") :: Attachment?
-	if not att then
-		att = Instance.new("Attachment")
-		att.Name = "AimlockTracerAtt"
-		att.Parent = root
+	local att = currentTracerAttachment
+	if not att or att.Parent ~= root then
+		att = root:FindFirstChild("AimlockTracerAtt") :: Attachment?
+		if not att then
+			att = Instance.new("Attachment")
+			att.Name = "AimlockTracerAtt"
+			att.Parent = root
+		end
+		currentTracerAttachment = att
 	end
 
-	local vp = camera.ViewportSize
+	local vp = cam.ViewportSize
 	local screenOrigin = SETTINGS.tracerFromCenter
 		and Vector2.new(vp.X * 0.5, vp.Y * 0.5)
 		or Vector2.new(vp.X * 0.5, vp.Y - 8)
-	local ray = camera:ViewportPointToRay(screenOrigin.X, screenOrigin.Y)
+	local ray = cam:ViewportPointToRay(screenOrigin.X, screenOrigin.Y)
 	originPart.CFrame = CFrame.new(ray.Origin + ray.Direction * 1.5)
 
 	tracerBeam.Attachment0 = originAttachment
 	tracerBeam.Attachment1 = att
-	tracerBeam.Color = ColorSequence.new(SETTINGS.tracerColor)
-	tracerBeam.Width0 = SETTINGS.tracerWidth
-	tracerBeam.Width1 = SETTINGS.tracerWidth
+	if lastTracerColor ~= SETTINGS.tracerColor then
+		lastTracerColor = SETTINGS.tracerColor
+		tracerBeam.Color = ColorSequence.new(SETTINGS.tracerColor)
+	end
+	if lastTracerWidth ~= SETTINGS.tracerWidth then
+		lastTracerWidth = SETTINGS.tracerWidth
+		tracerBeam.Width0 = SETTINGS.tracerWidth
+		tracerBeam.Width1 = SETTINGS.tracerWidth
+	end
 	tracerBeam.Enabled = true
-	currentTracerAttachment = att
 end
 
--- World-anchored ESP layered directly onto the character/humanoid
-local R15_BONES = {
-	{ "Head", "UpperTorso" },
-	{ "UpperTorso", "LowerTorso" },
-	{ "UpperTorso", "LeftUpperArm" },
-	{ "LeftUpperArm", "LeftLowerArm" },
-	{ "LeftLowerArm", "LeftHand" },
-	{ "UpperTorso", "RightUpperArm" },
-	{ "RightUpperArm", "RightLowerArm" },
-	{ "RightLowerArm", "RightHand" },
-	{ "LowerTorso", "LeftUpperLeg" },
-	{ "LeftUpperLeg", "LeftLowerLeg" },
-	{ "LeftLowerLeg", "LeftFoot" },
-	{ "LowerTorso", "RightUpperLeg" },
-	{ "RightUpperLeg", "RightLowerLeg" },
-	{ "RightLowerLeg", "RightFoot" },
-}
+-- Player Chams (Highlight + optional name board when weapon is equipped)
+local chamRigs: { [Player]: { char: Model, highlight: Highlight, billboard: BillboardGui?, nameLbl: TextLabel?, lastColor: Color3? } } = {}
 
-local R6_BONES = {
-	{ "Head", "Torso" },
-	{ "Torso", "Left Arm" },
-	{ "Torso", "Right Arm" },
-	{ "Torso", "Left Leg" },
-	{ "Torso", "Right Leg" },
-}
+local function removeCham(p: Player)
+	local rig = chamRigs[p]
+	if not rig then return end
+	if rig.highlight then rig.highlight:Destroy() end
+	if rig.billboard then rig.billboard:Destroy() end
+	chamRigs[p] = nil
+end
 
-local activeEspState = {
-	character = nil :: Model?,
-	highlight = nil :: Highlight?,
-	box = nil :: SelectionBox?,
-	billboard = nil :: BillboardGui?,
-	label = nil :: TextLabel?,
-	gearLabel = nil :: TextLabel?,
-	boneFolder = nil :: Folder?,
-}
-
-local function clearEspRig()
-	if activeEspState.highlight then pcall(function() activeEspState.highlight:Destroy() end) end
-	if activeEspState.box then pcall(function() activeEspState.box:Destroy() end) end
-	if activeEspState.billboard then pcall(function() activeEspState.billboard:Destroy() end) end
-	if activeEspState.boneFolder then pcall(function() activeEspState.boneFolder:Destroy() end) end
-
-	if activeEspState.character then
-		for _, desc in ipairs(activeEspState.character:GetDescendants()) do
-			if desc:IsA("Attachment") and desc.Name == "AimlockBoneAtt" then
-				pcall(function() desc:Destroy() end)
-			end
-		end
+local function clearAllChams()
+	for p in pairs(chamRigs) do
+		removeCham(p)
 	end
-
-	activeEspState.character = nil
-	activeEspState.highlight = nil
-	activeEspState.box = nil
-	activeEspState.billboard = nil
-	activeEspState.label = nil
-	activeEspState.gearLabel = nil
-	activeEspState.boneFolder = nil
 end
 
-local function buildBoneFolder(char: Model, color: Color3): Folder
-	local folder = Instance.new("Folder")
-	folder.Name = "AimlockBones"
-	folder.Parent = char
-
-	local bones = char:FindFirstChild("UpperTorso") and R15_BONES or R6_BONES
-	for _, pair in ipairs(bones) do
-		local pA = char:FindFirstChild(pair[1])
-		local pB = char:FindFirstChild(pair[2])
-		if pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart") then
-			local attA = Instance.new("Attachment")
-			attA.Name = "AimlockBoneAtt"
-			attA.Parent = pA
-
-			local attB = Instance.new("Attachment")
-			attB.Name = "AimlockBoneAtt"
-			attB.Parent = pB
-
-			local beam = Instance.new("Beam")
-			beam.Name = "BoneBeam"
-			beam.Attachment0 = attA
-			beam.Attachment1 = attB
-			beam.FaceCamera = true
-			beam.LightEmission = 1
-			beam.LightInfluence = 0
-			beam.Width0 = 0.09
-			beam.Width1 = 0.09
-			beam.Color = ColorSequence.new(color)
-			beam.Transparency = NumberSequence.new(0)
-			beam.Parent = folder
-		end
-	end
-
-	return folder
-end
-
-local function getEquippedGear(char: Model): string
-	local tool = char:FindFirstChildOfClass("Tool")
-	if tool then
-		return tool.Name
-	end
-	return "Unarmed"
-end
-
-local function updateHumanoidEsp(matchedPlayer: Player?)
-	if not SETTINGS.espEnabled or not matchedPlayer or not matchedPlayer.Character then
-		clearEspRig()
+local function syncChams(targets: { Player }, weaponActive: boolean)
+	if not SETTINGS.chamEnabled or #targets == 0 then
+		clearAllChams()
 		return
 	end
 
-	local char = matchedPlayer.Character
-	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
-	local head = char:FindFirstChild("Head")
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-
-	if not root or not humanoid or humanoid.Health <= 0 then
-		clearEspRig()
-		return
+	local wanted: { [Player]: boolean } = {}
+	for _, p in ipairs(targets) do
+		wanted[p] = true
 	end
 
-	if activeEspState.character ~= char then
-		clearEspRig()
-		activeEspState.character = char
-
-		local hl = Instance.new("Highlight")
-		hl.Name = "AimlockHighlight"
-		hl.Adornee = char
-		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		hl.FillTransparency = 0.78
-		hl.OutlineTransparency = 0
-		hl.Parent = char
-		activeEspState.highlight = hl
-
-		local box = Instance.new("SelectionBox")
-		box.Name = "AimlockBox"
-		box.Adornee = root
-		box.LineThickness = 0.05
-		box.SurfaceTransparency = 1
-		box.Parent = char
-		activeEspState.box = box
-
-		local bb = Instance.new("BillboardGui")
-		bb.Name = "AimlockTag"
-		bb.Adornee = head or root
-		bb.Size = UDim2.fromOffset(190, 42)
-		bb.StudsOffset = Vector3.new(0, 2.8, 0)
-		bb.AlwaysOnTop = true
-		bb.Parent = char
-
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, 0, 0.55, 0)
-		lbl.BackgroundTransparency = 0.35
-		lbl.BackgroundColor3 = THEME.CardBg
-		lbl.Font = Enum.Font.Code
-		lbl.TextSize = 12
-		lbl.TextStrokeTransparency = 0.4
-		lbl.Parent = bb
-
-		local gearLbl = Instance.new("TextLabel")
-		gearLbl.Size = UDim2.new(1, 0, 0.45, 0)
-		gearLbl.Position = UDim2.fromScale(0, 0.55)
-		gearLbl.BackgroundTransparency = 0.45
-		gearLbl.BackgroundColor3 = THEME.InputBg
-		gearLbl.Font = Enum.Font.Code
-		gearLbl.TextSize = 11
-		gearLbl.TextColor3 = THEME.Text
-		gearLbl.Parent = bb
-
-		activeEspState.billboard = bb
-		activeEspState.label = lbl
-		activeEspState.gearLabel = gearLbl
-
-		activeEspState.boneFolder = buildBoneFolder(char, SETTINGS.espColor)
+	for p, rig in pairs(chamRigs) do
+		local char = p.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not wanted[p] or not char or rig.char ~= char or not hum or hum.Health <= 0 then
+			removeCham(p)
+		end
 	end
 
-	if activeEspState.highlight then
-		activeEspState.highlight.FillColor = SETTINGS.espColor
-		activeEspState.highlight.OutlineColor = SETTINGS.espColor
-		activeEspState.highlight.Enabled = SETTINGS.espBox
-	end
+	for _, p in ipairs(targets) do
+		local char = p.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local head = (char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))) :: BasePart?
+		if not char or not hum or hum.Health <= 0 or not head then continue end
 
-	if activeEspState.box then
-		activeEspState.box.Color3 = SETTINGS.espColor
-		activeEspState.box.Visible = SETTINGS.espBox
-	end
+		local rig = chamRigs[p]
+		if not rig then
+			local hl = Instance.new("Highlight")
+			hl.Name = "ChamHighlight"
+			hl.Adornee = char
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			hl.FillTransparency = 0.45
+			hl.OutlineTransparency = 0
+			hl.FillColor = SETTINGS.chamColor
+			hl.OutlineColor = SETTINGS.chamColor
+			hl.Parent = char
 
-	if activeEspState.boneFolder then
-		for _, child in ipairs(activeEspState.boneFolder:GetChildren()) do
-			if child:IsA("Beam") then
-				child.Enabled = SETTINGS.espBones
-				child.Color = ColorSequence.new(SETTINGS.espColor)
+			rig = {
+				char = char,
+				highlight = hl,
+				billboard = nil,
+				nameLbl = nil,
+				lastColor = SETTINGS.chamColor,
+			}
+			chamRigs[p] = rig
+		end
+
+		if rig.lastColor ~= SETTINGS.chamColor then
+			rig.lastColor = SETTINGS.chamColor
+			rig.highlight.FillColor = SETTINGS.chamColor
+			rig.highlight.OutlineColor = SETTINGS.chamColor
+		end
+
+		if weaponActive then
+			if not rig.billboard then
+				local bb = Instance.new("BillboardGui")
+				bb.Name = "ChamNameBoard"
+				bb.Adornee = head
+				bb.Size = UDim2.fromOffset(124, 22)
+				bb.StudsOffset = Vector3.new(0, 2.2, 0)
+				bb.AlwaysOnTop = true
+				bb.Parent = char
+
+				local lbl = Instance.new("TextLabel")
+				lbl.Size = UDim2.fromScale(1, 1)
+				lbl.BackgroundColor3 = THEME.RowBg
+				lbl.BackgroundTransparency = 0.25
+				lbl.BorderColor3 = SETTINGS.chamColor
+				lbl.BorderSizePixel = 1
+				lbl.Font = Enum.Font.GothamBold
+				lbl.TextSize = 11
+				lbl.TextColor3 = THEME.Text
+				lbl.Text = p.Name
+				lbl.Parent = bb
+
+				rig.billboard = bb
+				rig.nameLbl = lbl
+			elseif rig.nameLbl then
+				rig.nameLbl.Text = p.Name
+				rig.nameLbl.BorderColor3 = SETTINGS.chamColor
 			end
+		elseif rig.billboard then
+			rig.billboard:Destroy()
+			rig.billboard = nil
+			rig.nameLbl = nil
 		end
-	end
-
-	local distStuds = 0
-	local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-	if myRoot then
-		distStuds = math.floor((root.Position - myRoot.Position).Magnitude)
-	end
-
-	if activeEspState.label then
-		activeEspState.label.TextColor3 = SETTINGS.espColor
-		activeEspState.label.Text = string.format("%s [%dHP | %dm]", matchedPlayer.Name, math.floor(humanoid.Health), distStuds)
-	end
-
-	if activeEspState.gearLabel then
-		activeEspState.gearLabel.Visible = SETTINGS.espGear
-		activeEspState.gearLabel.Text = "[" .. getEquippedGear(char) .. "]"
 	end
 end
 
-local function findPlayerByPartialName(query: string): Player?
-	local q = string.lower(trim(query))
-	if q == "" then
-		return nil
+local function isVisible(cam: Camera, myChar: Model?, targetPart: BasePart): boolean
+	if not SETTINGS.wallCheck then
+		return true
 	end
-
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and string.lower(p.Name) == q then
-			return p
-		end
-	end
-
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and string.find(string.lower(p.Name), q, 1, true) then
-			return p
-		end
-	end
-
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and string.find(string.lower(p.DisplayName), q, 1, true) then
-			return p
-		end
-	end
-
-	return nil
+	table.clear(rayFilterList)
+	if myChar then table.insert(rayFilterList, myChar) end
+	if targetPart.Parent then table.insert(rayFilterList, targetPart.Parent) end
+	sharedRayParams.FilterDescendantsInstances = rayFilterList
+	local dir = targetPart.Position - cam.CFrame.Position
+	return workspace:Raycast(cam.CFrame.Position, dir, sharedRayParams) == nil
 end
 
-local function GetTarget()
-	local closest = nil
-	local shortestDist = math.huge
+-- Whitelist ONLY applies when enforceWhitelist == true (LOCK); ESP/Tracers use targeting without whitelist
+local function getRankedPlayers(maxCount: number, enforceWhitelist: boolean): { { player: Player, part: BasePart, dist: number } }
+	local cam = workspace.CurrentCamera
+	if not cam then return {} end
+
+	local candidates = {}
+	local mouseVec = Vector2.new(mouse.X, mouse.Y)
+	local myChar = player.Character
 
 	for _, v in ipairs(Players:GetPlayers()) do
-		if v ~= player and v.Character then
-			local char = v.Character
-			local humanoid = char:FindFirstChildOfClass("Humanoid")
-			local part = char:FindFirstChild(TARGET_PART) or char:FindFirstChild("HumanoidRootPart")
+		if v == player then continue end
+		if SETTINGS.teamCheck and player.Team and v.Team == player.Team then continue end
+		if enforceWhitelist and not isWhitelisted(v) then continue end
 
-			if humanoid and humanoid.Health > 0 and part then
-				local pos, onScreen = camera:WorldToScreenPoint(part.Position)
-				if onScreen then
-					local dist = (Vector2.new(mouse.X, mouse.Y) - Vector2.new(pos.X, pos.Y)).Magnitude
-					if dist < shortestDist and dist < MAX_DISTANCE then
-						shortestDist = dist
-						closest = part
-					end
-				end
-			end
+		local char = v.Character
+		if not char then continue end
+		local humanoid = char:FindFirstChildOfClass("Humanoid")
+		local part = (char:FindFirstChild(TARGET_PART) or char:FindFirstChild("HumanoidRootPart")) :: BasePart?
+		if not humanoid or humanoid.Health <= 0 or not part then continue end
+
+		local pos, onScreen = cam:WorldToScreenPoint(part.Position)
+		if not onScreen then continue end
+
+		local screenDist = (mouseVec - Vector2.new(pos.X, pos.Y)).Magnitude
+		if screenDist < MAX_DISTANCE and isVisible(cam, myChar, part) then
+			table.insert(candidates, { player = v, part = part, dist = screenDist })
 		end
 	end
-	return closest
+
+	table.sort(candidates, function(a, b)
+		return a.dist < b.dist
+	end)
+
+	local out = {}
+	local limit = math.min(maxCount, #candidates)
+	for i = 1, limit do
+		table.insert(out, candidates[i])
+	end
+	return out
 end
 
-local function rollShotOutcome(owner: Player?)
-	local key = owner or target
+local function rollShotOutcome(owner: Instance?)
+	local key = owner or (lockTarget and lockTarget.Parent) or player
 	if not SETTINGS.chanceEnabled then
 		return true, Vector3.zero
 	end
@@ -482,307 +439,328 @@ local function rollShotOutcome(owner: Player?)
 		return cached.hit, cached.offset
 	end
 
+	local cam = workspace.CurrentCamera
 	local roll = rng:NextNumber(0, 100)
 	local hit = roll <= SETTINGS.hitChance
 	local offset = Vector3.zero
 
-	if not hit then
-		local right = camera.CFrame.RightVector
-		local up = camera.CFrame.UpVector
+	if not hit and cam then
 		local angle = rng:NextNumber(0, math.pi * 2)
-		local mag = SETTINGS.missOffset
-		offset = (right * math.cos(angle) + up * math.sin(angle)) * mag
+		offset = (cam.CFrame.RightVector * math.cos(angle) + cam.CFrame.UpVector * math.sin(angle)) * SETTINGS.missOffset
 	end
 
-	shotRollCache[key] = {
-		tick = now,
-		hit = hit,
-		offset = offset,
-	}
+	shotRollCache[key] = { tick = now, hit = hit, offset = offset }
 	return hit, offset
 end
 
-local function createStatusUi()
+local function createPanelUi()
 	local parent = getGuiParent()
-	if not parent then
-		warn("[aimlock] No valid GUI parent found.")
-		return nil, function() end, function() end, function() end, function() end, function() end
-	end
+	if not parent then return nil end
 
-	local existing = parent:FindFirstChild("AimlockStatusUI")
-	if existing then
-		existing:Destroy()
-	end
+	local existing = parent:FindFirstChild("AimlockPanelUI")
+	if existing then existing:Destroy() end
 
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "AimlockStatusUI"
-	gui.Enabled = true
+	gui.Name = "AimlockPanelUI"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.DisplayOrder = 2147483647
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = parent
 
-	local ok = pcall(function()
-		gui.Parent = parent
-	end)
-	if not ok then
-		warn("[aimlock] Failed to parent AimlockStatusUI.")
-		gui:Destroy()
-		return nil, function() end, function() end, function() end, function() end, function() end
-	end
-
-	-- Persistent mini status box on the right
+	-- Compact HUD pill
 	local miniBox = Instance.new("Frame")
-	miniBox.Name = "MiniStatusBox"
-	miniBox.Size = UDim2.fromOffset(210, 122)
-	miniBox.Position = UDim2.new(1, -224, 0.5, -61)
-	miniBox.BackgroundColor3 = THEME.CardBg
+	miniBox.Size = UDim2.fromOffset(236, 70)
+	miniBox.Position = UDim2.fromOffset(18, 18)
+	miniBox.BackgroundColor3 = THEME.WindowBg
 	miniBox.BorderColor3 = THEME.Border
 	miniBox.BorderSizePixel = 1
 	miniBox.Parent = gui
-
-	local miniPad = Instance.new("UIPadding")
-	miniPad.PaddingTop = UDim.new(0, 7)
-	miniPad.PaddingBottom = UDim.new(0, 7)
-	miniPad.PaddingLeft = UDim.new(0, 9)
-	miniPad.PaddingRight = UDim.new(0, 9)
-	miniPad.Parent = miniBox
+	Instance.new("UICorner", miniBox).CornerRadius = UDim.new(0, 6)
 
 	local miniTitle = Instance.new("TextLabel")
-	miniTitle.Size = UDim2.new(1, -62, 0, 16)
+	miniTitle.Size = UDim2.new(1, -68, 0, 22)
+	miniTitle.Position = UDim2.fromOffset(10, 4)
 	miniTitle.BackgroundTransparency = 1
-	miniTitle.Font = Enum.Font.Code
+	miniTitle.Font = Enum.Font.GothamBold
 	miniTitle.TextSize = 11
 	miniTitle.TextXAlignment = Enum.TextXAlignment.Left
 	miniTitle.TextColor3 = THEME.Accent
-	miniTitle.Text = "AIMLOCK"
+	miniTitle.Text = "LOCK HUD"
 	miniTitle.Parent = miniBox
 
-	local miniToggleBtn = Instance.new("TextButton")
-	miniToggleBtn.Size = UDim2.fromOffset(58, 16)
-	miniToggleBtn.Position = UDim2.new(1, -58, 0, 0)
-	miniToggleBtn.BackgroundColor3 = THEME.InputBg
-	miniToggleBtn.BorderColor3 = THEME.Border
-	miniToggleBtn.BorderSizePixel = 1
-	miniToggleBtn.Font = Enum.Font.Code
-	miniToggleBtn.TextSize = 9
-	miniToggleBtn.TextColor3 = THEME.Text
-	miniToggleBtn.Text = "HIDE"
-	miniToggleBtn.Parent = miniBox
+	local miniToggle = Instance.new("TextButton")
+	miniToggle.Size = UDim2.fromOffset(54, 20)
+	miniToggle.Position = UDim2.new(1, -62, 0, 5)
+	miniToggle.BackgroundColor3 = THEME.SidebarBg
+	miniToggle.BorderColor3 = THEME.Border
+	miniToggle.BorderSizePixel = 1
+	miniToggle.Font = Enum.Font.GothamBold
+	miniToggle.TextSize = 9
+	miniToggle.TextColor3 = THEME.Text
+	miniToggle.Text = "HIDE"
+	miniToggle.Parent = miniBox
 
-	local miniTargetLabel = Instance.new("TextLabel")
-	miniTargetLabel.Size = UDim2.new(1, 0, 0, 16)
-	miniTargetLabel.Position = UDim2.fromOffset(0, 22)
-	miniTargetLabel.BackgroundTransparency = 1
-	miniTargetLabel.Font = Enum.Font.Code
-	miniTargetLabel.TextSize = 11
-	miniTargetLabel.TextXAlignment = Enum.TextXAlignment.Left
-	miniTargetLabel.TextColor3 = THEME.Muted
-	miniTargetLabel.Text = "Lock: OFF"
-	miniTargetLabel.Parent = miniBox
+	local miniStatus = Instance.new("TextLabel")
+	miniStatus.Size = UDim2.new(1, -20, 0, 18)
+	miniStatus.Position = UDim2.fromOffset(10, 28)
+	miniStatus.BackgroundTransparency = 1
+	miniStatus.Font = Enum.Font.GothamMedium
+	miniStatus.TextSize = 11
+	miniStatus.TextXAlignment = Enum.TextXAlignment.Left
+	miniStatus.TextColor3 = THEME.Muted
+	miniStatus.Text = "Lock: OFF"
+	miniStatus.Parent = miniBox
 
-	local miniTracerLabel = Instance.new("TextLabel")
-	miniTracerLabel.Size = UDim2.new(1, 0, 0, 15)
-	miniTracerLabel.Position = UDim2.fromOffset(0, 40)
-	miniTracerLabel.BackgroundTransparency = 1
-	miniTracerLabel.Font = Enum.Font.Code
-	miniTracerLabel.TextSize = 10
-	miniTracerLabel.TextXAlignment = Enum.TextXAlignment.Left
-	miniTracerLabel.TextColor3 = THEME.Muted
-	miniTracerLabel.Text = "Tracer: NONE"
-	miniTracerLabel.Parent = miniBox
+	local miniBind = Instance.new("TextLabel")
+	miniBind.Size = UDim2.new(1, -20, 0, 16)
+	miniBind.Position = UDim2.fromOffset(10, 46)
+	miniBind.BackgroundTransparency = 1
+	miniBind.Font = Enum.Font.Gotham
+	miniBind.TextSize = 10
+	miniBind.TextXAlignment = Enum.TextXAlignment.Left
+	miniBind.TextColor3 = THEME.Text
+	miniBind.Text = string.format("[%s] Lock   [%s] Toggle", LOCK_KEY.Name, HIDE_KEY.Name)
+	miniBind.Parent = miniBox
 
-	local miniEspLabel = Instance.new("TextLabel")
-	miniEspLabel.Size = UDim2.new(1, 0, 0, 15)
-	miniEspLabel.Position = UDim2.fromOffset(0, 56)
-	miniEspLabel.BackgroundTransparency = 1
-	miniEspLabel.Font = Enum.Font.Code
-	miniEspLabel.TextSize = 10
-	miniEspLabel.TextXAlignment = Enum.TextXAlignment.Left
-	miniEspLabel.TextColor3 = THEME.Muted
-	miniEspLabel.Text = "ESP: NONE"
-	miniEspLabel.Parent = miniBox
+	-- Main panel (grows downward from top-left)
+	local FULL_SIZE = UDim2.fromOffset(660, 410)
+	local HEADER_HEIGHT = 38
 
-	local miniBindLabel = Instance.new("TextLabel")
-	miniBindLabel.Size = UDim2.new(1, 0, 0, 28)
-	miniBindLabel.Position = UDim2.fromOffset(0, 76)
-	miniBindLabel.BackgroundTransparency = 1
-	miniBindLabel.Font = Enum.Font.Code
-	miniBindLabel.TextSize = 10
-	miniBindLabel.TextXAlignment = Enum.TextXAlignment.Left
-	miniBindLabel.TextYAlignment = Enum.TextYAlignment.Top
-	miniBindLabel.TextColor3 = THEME.Text
-	miniBindLabel.Text = string.format("[%s] Lock\n[%s] Settings Menu", LOCK_KEY.Name, HIDE_KEY.Name)
-	miniBindLabel.Parent = miniBox
+	local window = Instance.new("Frame")
+	window.Name = "AdminPanel"
+	window.Size = FULL_SIZE
+	window.Position = UDim2.fromOffset(268, 18)
+	window.BackgroundColor3 = THEME.WindowBg
+	window.BorderColor3 = THEME.Border
+	window.BorderSizePixel = 1
+	window.ClipsDescendants = true
+	window.Parent = gui
+	Instance.new("UICorner", window).CornerRadius = UDim.new(0, 6)
 
-	-- Hideable & draggable settings menu
-	local card = Instance.new("Frame")
-	card.Name = "SettingsMenu"
-	card.Size = UDim2.fromOffset(264, 304)
-	card.Position = UDim2.new(1, -500, 0.5, -152)
-	card.BackgroundColor3 = THEME.CardBg
-	card.BorderColor3 = THEME.Border
-	card.BorderSizePixel = 1
-	card.Parent = gui
+	local topBar = Instance.new("Frame")
+	topBar.Size = UDim2.new(1, 0, 0, HEADER_HEIGHT)
+	topBar.BackgroundColor3 = Color3.fromRGB(10, 11, 16)
+	topBar.BorderSizePixel = 0
+	topBar.Parent = window
 
-	local header = Instance.new("Frame")
-	header.Size = UDim2.new(1, 0, 0, 26)
-	header.BackgroundColor3 = THEME.InputBg
-	header.BorderSizePixel = 0
-	header.Parent = card
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -110, 1, 0)
+	titleLbl.Position = UDim2.fromOffset(14, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = 13
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.TextColor3 = THEME.Text
+	titleLbl.Text = "Lock Panel"
+	titleLbl.Parent = topBar
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -60, 1, 0)
-	title.Position = UDim2.fromOffset(8, 0)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.Code
-	title.TextSize = 12
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = THEME.Accent
-	title.Text = "SETTINGS"
-	title.Parent = header
+	local minBtn = Instance.new("TextButton")
+	minBtn.Size = UDim2.fromOffset(32, 24)
+	minBtn.Position = UDim2.new(1, -76, 0.5, -12)
+	minBtn.BackgroundColor3 = THEME.SidebarBg
+	minBtn.BorderColor3 = THEME.Border
+	minBtn.BorderSizePixel = 1
+	minBtn.Font = Enum.Font.GothamBold
+	minBtn.TextSize = 14
+	minBtn.TextColor3 = THEME.Text
+	minBtn.Text = "-"
+	minBtn.Parent = topBar
 
-	local hideBtn = Instance.new("TextButton")
-	hideBtn.Size = UDim2.fromOffset(46, 18)
-	hideBtn.Position = UDim2.new(1, -50, 0.5, -9)
-	hideBtn.BackgroundColor3 = THEME.CardBg
-	hideBtn.BorderColor3 = THEME.Border
-	hideBtn.BorderSizePixel = 1
-	hideBtn.Font = Enum.Font.Code
-	hideBtn.TextSize = 10
-	hideBtn.TextColor3 = THEME.Text
-	hideBtn.Text = "HIDE"
-	hideBtn.Parent = header
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.fromOffset(32, 24)
+	closeBtn.Position = UDim2.new(1, -40, 0.5, -12)
+	closeBtn.BackgroundColor3 = THEME.SidebarBg
+	closeBtn.BorderColor3 = THEME.Border
+	closeBtn.BorderSizePixel = 1
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 12
+	closeBtn.TextColor3 = THEME.Text
+	closeBtn.Text = "X"
+	closeBtn.Parent = topBar
 
-	local tabBar = Instance.new("Frame")
-	tabBar.Size = UDim2.new(1, -16, 0, 24)
-	tabBar.Position = UDim2.fromOffset(8, 32)
-	tabBar.BackgroundTransparency = 1
-	tabBar.Parent = card
+	local body = Instance.new("Frame")
+	body.Size = UDim2.new(1, 0, 1, -HEADER_HEIGHT)
+	body.Position = UDim2.fromOffset(0, HEADER_HEIGHT)
+	body.BackgroundTransparency = 1
+	body.Parent = window
 
-	local tabNames = { "COMBAT", "VISUALS", "ESP" }
-	local tabButtons = {}
+	local sidebar = Instance.new("Frame")
+	sidebar.Size = UDim2.new(0, 154, 1, 0)
+	sidebar.BackgroundColor3 = THEME.SidebarBg
+	sidebar.BorderSizePixel = 0
+	sidebar.Parent = body
+
+	local sideLayout = Instance.new("UIListLayout")
+	sideLayout.Padding = UDim.new(0, 4)
+	sideLayout.Parent = sidebar
+
+	local sidePad = Instance.new("UIPadding")
+	sidePad.PaddingTop = UDim.new(0, 10)
+	sidePad.PaddingLeft = UDim.new(0, 8)
+	sidePad.PaddingRight = UDim.new(0, 8)
+	sidePad.Parent = sidebar
+
+	local content = Instance.new("Frame")
+	content.Size = UDim2.new(1, -166, 1, -12)
+	content.Position = UDim2.fromOffset(160, 6)
+	content.BackgroundTransparency = 1
+	content.Parent = body
+
+	local tabs = { "COMBAT", "TARGETTING", "VISUALS", "CHAMS", "THEMES", "CREDIT" }
 	local tabFrames = {}
+	local tabButtons = {}
 
-	local function makeTabFrame(name: string)
-		local f = Instance.new("Frame")
-		f.Name = name .. "Tab"
-		f.Size = UDim2.new(1, -16, 1, -64)
-		f.Position = UDim2.fromOffset(8, 60)
-		f.BackgroundTransparency = 1
-		f.Visible = (name == activeTab)
-		f.Parent = card
-		tabFrames[name] = f
-		return f
-	end
+	for _, name in ipairs(tabs) do
+		local frame = Instance.new("ScrollingFrame")
+		frame.Name = name .. "Tab"
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.BackgroundTransparency = 1
+		frame.BorderSizePixel = 0
+		frame.ScrollBarThickness = 4
+		frame.CanvasSize = UDim2.fromOffset(0, 0)
+		frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		frame.Visible = (name == activeTab)
+		frame.Parent = content
+		tabFrames[name] = frame
 
-	local combatTab = makeTabFrame("COMBAT")
-	local visualsTab = makeTabFrame("VISUALS")
-	local espTab = makeTabFrame("ESP")
+		local list = Instance.new("UIListLayout")
+		list.Padding = UDim.new(0, 8)
+		list.Parent = frame
 
-	local function setActiveTab(name: string)
-		activeTab = name
-		for _, n in ipairs(tabNames) do
-			tabFrames[n].Visible = (n == name)
-			local btn = tabButtons[n]
-			if btn then
-				btn.BackgroundColor3 = (n == name) and THEME.Accent or THEME.InputBg
-				btn.TextColor3 = (n == name) and THEME.CardBg or THEME.Text
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, 0, 0, 32)
+		btn.BackgroundColor3 = (name == activeTab) and THEME.RowBg or THEME.SidebarBg
+		btn.BorderSizePixel = 0
+		btn.Font = Enum.Font.GothamMedium
+		btn.TextSize = 12
+		btn.TextColor3 = (name == activeTab) and THEME.Text or THEME.Muted
+		btn.Text = name
+		btn.Parent = sidebar
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, 3, 0.7, 0)
+		bar.Position = UDim2.new(0, 0, 0.15, 0)
+		bar.BackgroundColor3 = THEME.Accent
+		bar.BorderSizePixel = 0
+		bar.Visible = (name == activeTab)
+		bar.Parent = btn
+
+		tabButtons[name] = { btn = btn, bar = bar }
+
+		btn.MouseButton1Click:Connect(function()
+			activeTab = name
+			for k, tf in pairs(tabFrames) do
+				tf.Visible = (k == name)
+				local tb = tabButtons[k]
+				tb.bar.Visible = (k == name)
+				tb.btn.TextColor3 = (k == name) and THEME.Text or THEME.Muted
+				tb.btn.BackgroundColor3 = (k == name) and THEME.RowBg or THEME.SidebarBg
 			end
-		end
-	end
-
-	for i, n in ipairs(tabNames) do
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1 / 3, -4, 1, 0)
-		btn.Position = UDim2.new((i - 1) / 3, (i == 1) and 0 or 2, 0, 0)
-		btn.BorderColor3 = THEME.Border
-		btn.BorderSizePixel = 1
-		btn.Font = Enum.Font.Code
-		btn.TextSize = 10
-		btn.Text = n
-		btn.Parent = tabBar
-		tabButtons[n] = btn
-
-		btn.MouseButton1Click:Connect(function()
-			setActiveTab(n)
 		end)
 	end
 
-	local function makeToggle(parentFrame: GuiObject, y: number, labelText: string, initial: boolean, onToggle: (boolean) -> ())
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, 0, 0, 24)
-		btn.Position = UDim2.fromOffset(0, y)
-		btn.BackgroundColor3 = THEME.InputBg
-		btn.BorderColor3 = THEME.Border
-		btn.BorderSizePixel = 1
-		btn.Font = Enum.Font.Code
-		btn.TextSize = 11
-		btn.TextXAlignment = Enum.TextXAlignment.Left
-		btn.Parent = parentFrame
-
-		local state = initial
-		local function refresh()
-			btn.Text = string.format("  %s: %s", labelText, state and "ON" or "OFF")
-			btn.TextColor3 = state and THEME.Success or THEME.Muted
-		end
-		refresh()
-
-		btn.MouseButton1Click:Connect(function()
-			state = not state
-			refresh()
-			onToggle(state)
-		end)
-		return btn
-	end
-
-	local function makeStepper(parentFrame: GuiObject, y: number, labelText: string, minVal: number, maxVal: number, step: number, initial: number, fmt: string, onChange: (number) -> ())
+	local function addCheckRow(parentFrame: GuiObject, labelText: string, initial: boolean, onChange: (boolean) -> ())
 		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, 0, 0, 24)
-		row.Position = UDim2.fromOffset(0, y)
-		row.BackgroundColor3 = THEME.InputBg
+		row.Size = UDim2.new(1, -8, 0, 34)
+		row.BackgroundColor3 = THEME.RowBg
 		row.BorderColor3 = THEME.Border
 		row.BorderSizePixel = 1
 		row.Parent = parentFrame
 
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -66, 1, 0)
+		lbl.Position = UDim2.fromOffset(12, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = THEME.Text
+		lbl.Text = labelText
+		lbl.Parent = row
+
+		local box = Instance.new("TextButton")
+		box.Size = UDim2.fromOffset(34, 24)
+		box.Position = UDim2.new(1, -44, 0.5, -12)
+		box.BackgroundColor3 = initial and THEME.Success or THEME.SidebarBg
+		box.BorderColor3 = THEME.Border
+		box.BorderSizePixel = 1
+		box.Font = Enum.Font.GothamBold
+		box.TextSize = 13
+		box.TextColor3 = Color3.new(1, 1, 1)
+		box.Text = initial and "✓" or ""
+		box.Parent = row
+
+		local state = initial
+		box.MouseButton1Click:Connect(function()
+			state = not state
+			box.Text = state and "✓" or ""
+			box.BackgroundColor3 = state and THEME.Success or THEME.SidebarBg
+			onChange(state)
+		end)
+	end
+
+	local function addStepperRow(parentFrame: GuiObject, labelText: string, minVal: number, maxVal: number, step: number, initial: number, fmt: string, onChange: (number) -> ())
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -8, 0, 34)
+		row.BackgroundColor3 = THEME.RowBg
+		row.BorderColor3 = THEME.Border
+		row.BorderSizePixel = 1
+		row.Parent = parentFrame
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.55, 0, 1, 0)
+		lbl.Position = UDim2.fromOffset(12, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = THEME.Text
+		lbl.Text = labelText
+		lbl.Parent = row
+
 		local minus = Instance.new("TextButton")
-		minus.Size = UDim2.fromOffset(26, 24)
-		minus.BackgroundColor3 = THEME.CardBg
-		minus.BorderSizePixel = 0
-		minus.Font = Enum.Font.Code
+		minus.Size = UDim2.fromOffset(32, 24)
+		minus.Position = UDim2.new(1, -158, 0.5, -12)
+		minus.BackgroundColor3 = THEME.SidebarBg
+		minus.BorderColor3 = THEME.Border
+		minus.BorderSizePixel = 1
+		minus.Font = Enum.Font.GothamBold
 		minus.TextSize = 13
 		minus.TextColor3 = THEME.Text
 		minus.Text = "-"
 		minus.Parent = row
 
+		local valBox = Instance.new("TextLabel")
+		valBox.Size = UDim2.fromOffset(84, 24)
+		valBox.Position = UDim2.new(1, -122, 0.5, -12)
+		valBox.BackgroundColor3 = THEME.ValueBg
+		valBox.BorderSizePixel = 0
+		valBox.Font = Enum.Font.GothamBold
+		valBox.TextSize = 11
+		valBox.TextColor3 = Color3.fromRGB(15, 16, 22)
+		valBox.Parent = row
+
 		local plus = Instance.new("TextButton")
-		plus.Size = UDim2.fromOffset(26, 24)
-		plus.Position = UDim2.new(1, -26, 0, 0)
-		plus.BackgroundColor3 = THEME.CardBg
-		plus.BorderSizePixel = 0
-		plus.Font = Enum.Font.Code
+		plus.Size = UDim2.fromOffset(32, 24)
+		plus.Position = UDim2.new(1, -34, 0.5, -12)
+		plus.BackgroundColor3 = THEME.SidebarBg
+		plus.BorderColor3 = THEME.Border
+		plus.BorderSizePixel = 1
+		plus.Font = Enum.Font.GothamBold
 		plus.TextSize = 13
 		plus.TextColor3 = THEME.Text
 		plus.Text = "+"
 		plus.Parent = row
 
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -56, 1, 0)
-		lbl.Position = UDim2.fromOffset(28, 0)
-		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.Code
-		lbl.TextSize = 10
-		lbl.TextColor3 = THEME.Text
-		lbl.Parent = row
-
 		local val = initial
 		local function refresh()
-			lbl.Text = string.format("%s: " .. fmt, labelText, val)
+			valBox.Text = string.format(fmt, val)
 		end
 		refresh()
 
-		local function adjust(delta: number)
-			val = math.clamp(math.floor(((val + delta) / step) + 0.5) * step, minVal, maxVal)
+		local function adjust(d: number)
+			val = math.clamp(math.floor(((val + d) / step) + 0.5) * step, minVal, maxVal)
 			refresh()
 			onChange(val)
 		end
@@ -792,437 +770,354 @@ local function createStatusUi()
 	end
 
 	-- COMBAT TAB
-	local statusLabel = Instance.new("TextLabel")
-	statusLabel.Size = UDim2.new(1, 0, 0, 18)
-	statusLabel.BackgroundTransparency = 1
-	statusLabel.Font = Enum.Font.Code
-	statusLabel.TextSize = 11
-	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-	statusLabel.TextColor3 = THEME.Muted
-	statusLabel.Text = "Status: OFF"
-	statusLabel.Parent = combatTab
+	local combatTab = tabFrames.COMBAT
+	addCheckRow(combatTab, "Smoothing", SETTINGS.smoothingEnabled, function(v) SETTINGS.smoothingEnabled = v end)
+	addStepperRow(combatTab, "Smooth Factor", 0.05, 0.90, 0.05, SETTINGS.smoothing, "%.2f", function(v) SETTINGS.smoothing = v end)
+	addCheckRow(combatTab, "Hit Chance", SETTINGS.chanceEnabled, function(v) SETTINGS.chanceEnabled = v; table.clear(shotRollCache) end)
+	addStepperRow(combatTab, "Hit Chance %", 0, 100, 5, SETTINGS.hitChance, "%d%%", function(v) SETTINGS.hitChance = v; table.clear(shotRollCache) end)
+	addStepperRow(combatTab, "Miss Offset", 0.15, 2.50, 0.10, SETTINGS.missOffset, "%.2f", function(v) SETTINGS.missOffset = v end)
 
-	local chanceStateLabel = Instance.new("TextLabel")
-	chanceStateLabel.Size = UDim2.new(1, 0, 0, 16)
-	chanceStateLabel.Position = UDim2.fromOffset(0, 18)
-	chanceStateLabel.BackgroundTransparency = 1
-	chanceStateLabel.Font = Enum.Font.Code
-	chanceStateLabel.TextSize = 10
-	chanceStateLabel.TextXAlignment = Enum.TextXAlignment.Left
-	chanceStateLabel.TextColor3 = THEME.Muted
-	chanceStateLabel.Text = "Shot Roll: IDLE"
-	chanceStateLabel.Parent = combatTab
+	-- TARGETTING TAB
+	local targetTab = tabFrames.TARGETTING
+	addCheckRow(targetTab, "Whitelist Only (Lock)", SETTINGS.whitelistEnabled, function(v) SETTINGS.whitelistEnabled = v end)
+	addCheckRow(targetTab, "Wall-Check", SETTINGS.wallCheck, function(v) SETTINGS.wallCheck = v end)
+	addCheckRow(targetTab, "Team-Check", SETTINGS.teamCheck, function(v) SETTINGS.teamCheck = v end)
 
-	makeToggle(combatTab, 38, "Smoothing", SETTINGS.smoothingEnabled, function(v)
-		SETTINGS.smoothingEnabled = v
+	local wlRow = Instance.new("Frame")
+	wlRow.Size = UDim2.new(1, -8, 0, 38)
+	wlRow.BackgroundColor3 = THEME.RowBg
+	wlRow.BorderColor3 = THEME.Border
+	wlRow.BorderSizePixel = 1
+	wlRow.Parent = targetTab
+
+	local wlInput = Instance.new("TextBox")
+	wlInput.Size = UDim2.new(1, -16, 1, -8)
+	wlInput.Position = UDim2.fromOffset(8, 4)
+	wlInput.BackgroundColor3 = THEME.SidebarBg
+	wlInput.BorderSizePixel = 0
+	wlInput.ClearTextOnFocus = false
+	wlInput.Font = Enum.Font.Gotham
+	wlInput.TextSize = 11
+	wlInput.TextColor3 = THEME.Text
+	wlInput.PlaceholderText = "Whitelist usernames (comma/space separated)..."
+	wlInput.PlaceholderColor3 = THEME.Muted
+	wlInput.Text = ""
+	wlInput.Active = true
+	wlInput.Parent = wlRow
+
+	local refreshServerBrowser: () -> ()
+
+	local function syncWhitelistText()
+		SETTINGS.whitelistEntries = parseWhitelist(wlInput.Text)
+		if refreshServerBrowser then refreshServerBrowser() end
+	end
+	wlInput:GetPropertyChangedSignal("Text"):Connect(syncWhitelistText)
+
+	local function toggleWhitelistName(name: string)
+		local current = parseWhitelist(wlInput.Text)
+		local lower = string.lower(name)
+		local idx = table.find(current, lower)
+		if idx then
+			table.remove(current, idx)
+		else
+			table.insert(current, lower)
+		end
+		wlInput.Text = table.concat(current, ", ")
+		syncWhitelistText()
+	end
+
+	local quickRow = Instance.new("Frame")
+	quickRow.Size = UDim2.new(1, -8, 0, 34)
+	quickRow.BackgroundTransparency = 1
+	quickRow.Parent = targetTab
+
+	local addLastBtn = Instance.new("TextButton")
+	addLastBtn.Size = UDim2.new(0.62, -4, 1, 0)
+	addLastBtn.BackgroundColor3 = THEME.SidebarBg
+	addLastBtn.BorderColor3 = THEME.Border
+	addLastBtn.BorderSizePixel = 1
+	addLastBtn.Font = Enum.Font.GothamBold
+	addLastBtn.TextSize = 11
+	addLastBtn.TextColor3 = THEME.Text
+	addLastBtn.Text = "Toggle Last Locked: None"
+	addLastBtn.Parent = quickRow
+
+	local clearWlBtn = Instance.new("TextButton")
+	clearWlBtn.Size = UDim2.new(0.38, -4, 1, 0)
+	clearWlBtn.Position = UDim2.new(0.62, 4, 0, 0)
+	clearWlBtn.BackgroundColor3 = THEME.RowBg
+	clearWlBtn.BorderColor3 = THEME.Border
+	clearWlBtn.BorderSizePixel = 1
+	clearWlBtn.Font = Enum.Font.GothamBold
+	clearWlBtn.TextSize = 11
+	clearWlBtn.TextColor3 = THEME.Muted
+	clearWlBtn.Text = "Clear List"
+	clearWlBtn.Parent = quickRow
+
+	addLastBtn.MouseButton1Click:Connect(function()
+		if lastLockedPlayer then
+			toggleWhitelistName(lastLockedPlayer.Name)
+		end
+	end)
+	clearWlBtn.MouseButton1Click:Connect(function()
+		wlInput.Text = ""
+		table.clear(SETTINGS.whitelistEntries)
+		if refreshServerBrowser then refreshServerBrowser() end
 	end)
 
-	makeStepper(combatTab, 66, "Smooth", 0.05, 0.90, 0.05, SETTINGS.smoothing, "%.2f", function(v)
-		SETTINGS.smoothing = v
-	end)
+	local browserFrame = Instance.new("ScrollingFrame")
+	browserFrame.Size = UDim2.new(1, -8, 0, 150)
+	browserFrame.BackgroundColor3 = THEME.RowBg
+	browserFrame.BorderColor3 = THEME.Border
+	browserFrame.BorderSizePixel = 1
+	browserFrame.ScrollBarThickness = 4
+	browserFrame.CanvasSize = UDim2.fromOffset(0, 0)
+	browserFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	browserFrame.Parent = targetTab
 
-	makeToggle(combatTab, 94, "Hit Chance", SETTINGS.chanceEnabled, function(v)
-		SETTINGS.chanceEnabled = v
-		table.clear(shotRollCache)
-	end)
+	local browserLayout = Instance.new("UIListLayout")
+	browserLayout.Padding = UDim.new(0, 4)
+	browserLayout.Parent = browserFrame
 
-	makeStepper(combatTab, 122, "Chance %", 0, 100, 5, SETTINGS.hitChance, "%d%%", function(v)
-		SETTINGS.hitChance = v
-		table.clear(shotRollCache)
-	end)
+	local browserPad = Instance.new("UIPadding")
+	browserPad.PaddingTop = UDim.new(0, 6)
+	browserPad.PaddingLeft = UDim.new(0, 6)
+	browserPad.PaddingRight = UDim.new(0, 6)
+	browserPad.Parent = browserFrame
 
-	makeStepper(combatTab, 150, "Miss Offset", 0.15, 2.50, 0.10, SETTINGS.missOffset, "%.2f", function(v)
-		SETTINGS.missOffset = v
-	end)
+	refreshServerBrowser = function()
+		for _, child in ipairs(browserFrame:GetChildren()) do
+			if child:IsA("TextButton") then
+				child:Destroy()
+			end
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p == player then continue end
+			local lowerName = string.lower(p.Name)
+			local isListed = table.find(SETTINGS.whitelistEntries, lowerName) ~= nil
+			local rowBtn = Instance.new("TextButton")
+			rowBtn.Size = UDim2.new(1, 0, 0, 26)
+			rowBtn.BackgroundColor3 = isListed and Color3.fromRGB(24, 52, 40) or THEME.SidebarBg
+			rowBtn.BorderColor3 = isListed and THEME.Success or THEME.Border
+			rowBtn.BorderSizePixel = 1
+			rowBtn.Font = Enum.Font.GothamMedium
+			rowBtn.TextSize = 11
+			rowBtn.TextColor3 = isListed and THEME.Success or THEME.Text
+			rowBtn.Text = string.format("  %s %s (@%s)", isListed and "✓" or "+", p.DisplayName, p.Name)
+			rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+			rowBtn.Parent = browserFrame
+			rowBtn.MouseButton1Click:Connect(function()
+				toggleWhitelistName(p.Name)
+			end)
+		end
+	end
+
+	refreshServerBrowser()
+	Players.PlayerAdded:Connect(refreshServerBrowser)
+	Players.PlayerRemoving:Connect(refreshServerBrowser)
 
 	-- VISUALS TAB
-	makeToggle(visualsTab, 0, "Tracer Beam", SETTINGS.tracerEnabled, function(v)
-		SETTINGS.tracerEnabled = v
-		if not v then clearTracerBeam() end
-	end)
+	local visTab = tabFrames.VISUALS
+	addCheckRow(visTab, "Tracer Beam", SETTINGS.tracerEnabled, function(v) SETTINGS.tracerEnabled = v; if not v then clearTracerBeam() end end)
+	addStepperRow(visTab, "Beam Width", 0.02, 0.40, 0.02, SETTINGS.tracerWidth, "%.2f", function(v) SETTINGS.tracerWidth = v end)
+	addCheckRow(visTab, "Origin Center", SETTINGS.tracerFromCenter, function(v) SETTINGS.tracerFromCenter = v end)
 
-	local tracerBox = Instance.new("TextBox")
-	tracerBox.Size = UDim2.new(1, -54, 0, 24)
-	tracerBox.Position = UDim2.fromOffset(0, 28)
-	tracerBox.BackgroundColor3 = THEME.InputBg
-	tracerBox.BorderColor3 = THEME.Border
-	tracerBox.BorderSizePixel = 1
-	tracerBox.ClearTextOnFocus = false
-	tracerBox.Font = Enum.Font.Code
-	tracerBox.TextSize = 11
-	tracerBox.TextXAlignment = Enum.TextXAlignment.Left
-	tracerBox.TextColor3 = THEME.Text
-	tracerBox.PlaceholderText = "Tracer username..."
-	tracerBox.PlaceholderColor3 = THEME.Muted
-	tracerBox.Parent = visualsTab
+	-- CHAMS TAB
+	local chamTab = tabFrames.CHAMS
+	addCheckRow(chamTab, "Player Chams", SETTINGS.chamEnabled, function(v) SETTINGS.chamEnabled = v; if not v then clearAllChams() end end)
+	addStepperRow(chamTab, "Cham Targets", 1, 8, 1, SETTINGS.multiTargetCount, "%d", function(v) SETTINGS.multiTargetCount = v end)
 
-	local tracerClear = Instance.new("TextButton")
-	tracerClear.Size = UDim2.fromOffset(48, 24)
-	tracerClear.Position = UDim2.new(1, -48, 0, 28)
-	tracerClear.BackgroundColor3 = THEME.InputBg
-	tracerClear.BorderColor3 = THEME.Border
-	tracerClear.BorderSizePixel = 1
-	tracerClear.Font = Enum.Font.Code
-	tracerClear.TextSize = 10
-	tracerClear.TextColor3 = THEME.Text
-	tracerClear.Text = "CLEAR"
-	tracerClear.Parent = visualsTab
-
-	tracerBox:GetPropertyChangedSignal("Text"):Connect(function()
-		tracerFilterText = tracerBox.Text
-	end)
-	tracerClear.MouseButton1Click:Connect(function()
-		tracerBox.Text = ""
-		tracerFilterText = ""
-		clearTracerBeam()
-	end)
-
-	local tracerStatus = Instance.new("TextLabel")
-	tracerStatus.Size = UDim2.new(1, 0, 0, 16)
-	tracerStatus.Position = UDim2.fromOffset(0, 56)
-	tracerStatus.BackgroundTransparency = 1
-	tracerStatus.Font = Enum.Font.Code
-	tracerStatus.TextSize = 10
-	tracerStatus.TextXAlignment = Enum.TextXAlignment.Left
-	tracerStatus.TextColor3 = THEME.Muted
-	tracerStatus.Text = "Tracer: NONE"
-	tracerStatus.Parent = visualsTab
-
-	makeStepper(visualsTab, 76, "Beam Width", 0.02, 0.40, 0.02, SETTINGS.tracerWidth, "%.2f", function(v)
-		SETTINGS.tracerWidth = v
-	end)
-
-	makeToggle(visualsTab, 104, "Origin Center", SETTINGS.tracerFromCenter, function(v)
-		SETTINGS.tracerFromCenter = v
-	end)
-
-	makeToggle(visualsTab, 132, "Tracer Label", SETTINGS.showTracerName, function(v)
-		SETTINGS.showTracerName = v
-	end)
-
-	local colorRow = Instance.new("Frame")
-	colorRow.Size = UDim2.new(1, 0, 0, 24)
-	colorRow.Position = UDim2.fromOffset(0, 164)
-	colorRow.BackgroundTransparency = 1
-	colorRow.Parent = visualsTab
+	-- THEMES TAB
+	local themeTab = tabFrames.THEMES
+	local swatchRow = Instance.new("Frame")
+	swatchRow.Size = UDim2.new(1, -8, 0, 42)
+	swatchRow.BackgroundColor3 = THEME.RowBg
+	swatchRow.BorderColor3 = THEME.Border
+	swatchRow.BorderSizePixel = 1
+	swatchRow.Parent = themeTab
 
 	for i, preset in ipairs(COLOR_PRESETS) do
 		local sw = Instance.new("TextButton")
-		sw.Size = UDim2.new(1 / #COLOR_PRESETS, -4, 1, 0)
-		sw.Position = UDim2.new((i - 1) / #COLOR_PRESETS, (i == 1) and 0 or 2, 0, 0)
+		sw.Size = UDim2.new(1 / #COLOR_PRESETS, -8, 0, 28)
+		sw.Position = UDim2.new((i - 1) / #COLOR_PRESETS, 4, 0.5, -14)
 		sw.BackgroundColor3 = preset.color
-		sw.BorderColor3 = THEME.Text
-		sw.BorderSizePixel = (i == 1) and 2 or 1
-		sw.Font = Enum.Font.Code
-		sw.TextSize = 9
+		sw.BorderSizePixel = 0
+		sw.Font = Enum.Font.GothamBold
+		sw.TextSize = 10
 		sw.TextColor3 = Color3.new(0, 0, 0)
-		sw.Text = string.sub(preset.name, 1, 3)
-		sw.Parent = colorRow
+		sw.Text = preset.name
+		sw.Parent = swatchRow
 
 		sw.MouseButton1Click:Connect(function()
-			SETTINGS.tracerColor = preset.color
 			THEME.Accent = preset.color
-			THEME.Border = preset.color
-			title.TextColor3 = preset.color
+			SETTINGS.tracerColor = preset.color
+			SETTINGS.chamColor = preset.color
 			miniTitle.TextColor3 = preset.color
-			card.BorderColor3 = locked and THEME.Success or preset.color
-			miniBox.BorderColor3 = locked and THEME.Success or preset.color
+			for _, tb in pairs(tabButtons) do
+				tb.bar.BackgroundColor3 = preset.color
+			end
 		end)
 	end
 
-	-- ESP TAB
-	makeToggle(espTab, 0, "ESP Enabled", SETTINGS.espEnabled, function(v)
-		SETTINGS.espEnabled = v
-		if not v then clearEspRig() end
-	end)
+	-- CREDIT TAB
+	local creditTab = tabFrames.CREDIT
+	local function addCreditCard(text: string, accent: boolean?)
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, -8, 0, 44)
+		card.BackgroundColor3 = THEME.RowBg
+		card.BorderColor3 = THEME.Border
+		card.BorderSizePixel = 1
+		card.Parent = creditTab
 
-	local espBoxInput = Instance.new("TextBox")
-	espBoxInput.Size = UDim2.new(1, -54, 0, 24)
-	espBoxInput.Position = UDim2.fromOffset(0, 30)
-	espBoxInput.BackgroundColor3 = THEME.InputBg
-	espBoxInput.BorderColor3 = THEME.Border
-	espBoxInput.BorderSizePixel = 1
-	espBoxInput.ClearTextOnFocus = false
-	espBoxInput.Font = Enum.Font.Code
-	espBoxInput.TextSize = 11
-	espBoxInput.TextXAlignment = Enum.TextXAlignment.Left
-	espBoxInput.TextColor3 = THEME.Text
-	espBoxInput.PlaceholderText = "ESP username (partial)..."
-	espBoxInput.PlaceholderColor3 = THEME.Muted
-	espBoxInput.Parent = espTab
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -20, 1, 0)
+		lbl.Position = UDim2.fromOffset(12, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 13
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = accent and THEME.Accent or THEME.Text
+		lbl.Text = text
+		lbl.Parent = card
+	end
+	addCreditCard("created by ego", true)
+	addCreditCard("discord.gg/3rxn8MKdHw", false)
 
-	local espClear = Instance.new("TextButton")
-	espClear.Size = UDim2.fromOffset(48, 24)
-	espClear.Position = UDim2.new(1, -48, 0, 30)
-	espClear.BackgroundColor3 = THEME.InputBg
-	espClear.BorderColor3 = THEME.Border
-	espClear.BorderSizePixel = 1
-	espClear.Font = Enum.Font.Code
-	espClear.TextSize = 10
-	espClear.TextColor3 = THEME.Text
-	espClear.Text = "CLEAR"
-	espClear.Parent = espTab
-
-	espBoxInput:GetPropertyChangedSignal("Text"):Connect(function()
-		espFilterText = espBoxInput.Text
-	end)
-	espClear.MouseButton1Click:Connect(function()
-		espBoxInput.Text = ""
-		espFilterText = ""
-		clearEspRig()
-	end)
-
-	local espStatus = Instance.new("TextLabel")
-	espStatus.Size = UDim2.new(1, 0, 0, 16)
-	espStatus.Position = UDim2.fromOffset(0, 58)
-	espStatus.BackgroundTransparency = 1
-	espStatus.Font = Enum.Font.Code
-	espStatus.TextSize = 10
-	espStatus.TextXAlignment = Enum.TextXAlignment.Left
-	espStatus.TextColor3 = THEME.Muted
-	espStatus.Text = "ESP: NONE"
-	espStatus.Parent = espTab
-
-	makeToggle(espTab, 78, "Box + Highlight", SETTINGS.espBox, function(v)
-		SETTINGS.espBox = v
-	end)
-
-	makeToggle(espTab, 106, "Bones / Beams", SETTINGS.espBones, function(v)
-		SETTINGS.espBones = v
-	end)
-
-	makeToggle(espTab, 134, "Show Gear", SETTINGS.espGear, function(v)
-		SETTINGS.espGear = v
-	end)
-
-	local espColorRow = Instance.new("Frame")
-	espColorRow.Size = UDim2.new(1, 0, 0, 24)
-	espColorRow.Position = UDim2.fromOffset(0, 166)
-	espColorRow.BackgroundTransparency = 1
-	espColorRow.Parent = espTab
-
-	for i, preset in ipairs(COLOR_PRESETS) do
-		local sw = Instance.new("TextButton")
-		sw.Size = UDim2.new(1 / #COLOR_PRESETS, -4, 1, 0)
-		sw.Position = UDim2.new((i - 1) / #COLOR_PRESETS, (i == 1) and 0 or 2, 0, 0)
-		sw.BackgroundColor3 = preset.color
-		sw.BorderColor3 = THEME.Text
-		sw.BorderSizePixel = 1
-		sw.Font = Enum.Font.Code
-		sw.TextSize = 9
-		sw.TextColor3 = Color3.new(0, 0, 0)
-		sw.Text = string.sub(preset.name, 1, 3)
-		sw.Parent = espColorRow
-
-		sw.MouseButton1Click:Connect(function()
-			SETTINGS.espColor = preset.color
-		end)
+	local function setMinimized(m: boolean)
+		minimized = m
+		body.Visible = not m
+		minBtn.Text = m and "+" or "-"
+		window.Size = m and UDim2.fromOffset(FULL_SIZE.X.Offset, HEADER_HEIGHT) or FULL_SIZE
+		local cam = workspace.CurrentCamera
+		local vpY = cam and cam.ViewportSize.Y or 720
+		local currentY = window.Position.Y.Offset
+		if not m and currentY + FULL_SIZE.Y.Offset > vpY - 8 then
+			window.Position = UDim2.fromOffset(window.Position.X.Offset, math.max(8, vpY - FULL_SIZE.Y.Offset - 8))
+		end
 	end
 
-	setActiveTab(activeTab)
-
-	local function setMenuVisible(visible: boolean)
-		menuVisible = visible
-		card.Visible = visible
-		miniToggleBtn.Text = visible and "HIDE" or "SETTINGS"
+	local function setVisible(v: boolean)
+		menuVisible = v
+		window.Visible = v
+		miniToggle.Text = v and "HIDE" or "MENU"
 	end
 
-	hideBtn.MouseButton1Click:Connect(function() setMenuVisible(false) end)
-	miniToggleBtn.MouseButton1Click:Connect(function() setMenuVisible(not menuVisible) end)
+	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
+	closeBtn.MouseButton1Click:Connect(function() setVisible(false) end)
+	miniToggle.MouseButton1Click:Connect(function() setVisible(not menuVisible) end)
 
-	makeDraggable(header, card)
+	makeDraggable(topBar, window)
 	makeDraggable(miniBox, miniBox)
 
-	local function setStatus(state: string, targetName: string?)
-		if state == "LOCKED" then
-			local text = targetName and ("ON (" .. targetName .. ")") or "ON"
-			statusLabel.Text = "Status: " .. text
-			statusLabel.TextColor3 = THEME.Success
-			miniTargetLabel.Text = "Lock: " .. text
-			miniTargetLabel.TextColor3 = THEME.Success
-			card.BorderColor3 = THEME.Success
-			miniBox.BorderColor3 = THEME.Success
-		elseif state == "NO_TARGET" then
-			statusLabel.Text = "Status: NO TARGET"
-			statusLabel.TextColor3 = THEME.Accent
-			miniTargetLabel.Text = "Lock: NO TARGET"
-			miniTargetLabel.TextColor3 = THEME.Accent
-			card.BorderColor3 = THEME.Accent
-			miniBox.BorderColor3 = THEME.Accent
-		else
-			statusLabel.Text = "Status: OFF"
-			statusLabel.TextColor3 = THEME.Muted
-			miniTargetLabel.Text = "Lock: OFF"
-			miniTargetLabel.TextColor3 = THEME.Muted
-			card.BorderColor3 = THEME.Border
-			miniBox.BorderColor3 = THEME.Border
-		end
-	end
-
-	local function setTracerStatus(text: string, active: boolean)
-		tracerStatus.Text = text
-		tracerStatus.TextColor3 = active and THEME.Success or THEME.Muted
-		miniTracerLabel.Text = text
-		miniTracerLabel.TextColor3 = active and THEME.Success or THEME.Muted
-	end
-
-	local function setEspStatus(text: string, active: boolean)
-		espStatus.Text = text
-		espStatus.TextColor3 = active and THEME.Success or THEME.Muted
-		miniEspLabel.Text = text
-		miniEspLabel.TextColor3 = active and THEME.Success or THEME.Muted
-	end
-
-	local function setShotRollStatus(text: string, isHit: boolean?)
-		chanceStateLabel.Text = text
-		if isHit == true then
-			chanceStateLabel.TextColor3 = THEME.Success
-		elseif isHit == false then
-			chanceStateLabel.TextColor3 = THEME.Accent
-		else
-			chanceStateLabel.TextColor3 = THEME.Muted
-		end
-	end
-
-	return gui, setStatus, setTracerStatus, setEspStatus, setShotRollStatus, setMenuVisible
-end
-
-local statusGui, setStatus, setTracerStatus, setEspStatus, setShotRollStatus, setMenuVisible = createStatusUi()
-
-local function clearLock(state: string?)
-	locked = false
-	target = nil
-	table.clear(shotRollCache)
-	setStatus(state or "OFF", nil)
-	setShotRollStatus("Shot Roll: IDLE", nil)
-end
-
-local mouseShooting = false
-UIS.InputBegan:Connect(function(input, gpe)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		mouseShooting = true
-		if locked and target and target.Parent then
-			local owner = Players:GetPlayerFromCharacter(target.Parent)
-			shotRollCache[owner or target] = nil
-			local hit = rollShotOutcome(owner)
-			setShotRollStatus(hit and "Shot Roll: HIT" or "Shot Roll: MISS (OFFSET)", hit)
-		end
-	end
-
-	if input.KeyCode == HIDE_KEY and not gpe then
-		setMenuVisible(not menuVisible)
-		return
-	end
-
-	if gpe then return end
-
-	if input.KeyCode == LOCK_KEY then
-		if not locked then
-			target = GetTarget()
-			if target then
-				locked = true
-				local owner = Players:GetPlayerFromCharacter(target.Parent)
-				setStatus("LOCKED", owner and owner.DisplayName or target.Parent.Name)
+	return {
+		setVisible = setVisible,
+		updateHud = function(isLocked: boolean, name: string?, chamCount: number, lastName: string?)
+			addLastBtn.Text = lastName and ("Toggle Last Locked: " .. lastName) or "Toggle Last Locked: None"
+			if isLocked and name then
+				miniStatus.Text = string.format("Lock: ON (%s) | Chams: %d", name, chamCount)
+				miniStatus.TextColor3 = THEME.Success
+				miniBox.BorderColor3 = THEME.Success
 			else
-				setStatus("NO_TARGET", nil)
-				task.delay(1.2, function()
-					if not locked then
-						setStatus("OFF", nil)
-					end
-				end)
+				miniStatus.Text = string.format("Lock: OFF | Chams: %d", chamCount)
+				miniStatus.TextColor3 = THEME.Muted
+				miniBox.BorderColor3 = THEME.Border
 			end
-		else
-			clearLock("OFF")
-		end
-	end
-end)
+		end,
+	}
+end
 
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		mouseShooting = false
-	end
-end)
+local ui = createPanelUi()
 
 Players.PlayerRemoving:Connect(function(p)
+	removeCham(p)
 	shotRollCache[p] = nil
+	if p == lastLockedPlayer then lastLockedPlayer = nil end
+	if lockTarget and p.Character and lockTarget:IsDescendantOf(p.Character) then
+		lockTarget = nil
+	end
 end)
+
+UIS.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == LOCK_KEY then
+		locked = not locked
+		if locked then
+			local ranked = getRankedPlayers(1, true)
+			lockTarget = ranked[1] and ranked[1].part or nil
+			if ranked[1] then
+				lastLockedPlayer = ranked[1].player
+			end
+		else
+			lockTarget = nil
+		end
+	elseif input.KeyCode == HIDE_KEY and ui then
+		ui.setVisible(not menuVisible)
+	end
+end)
+
+local lastScanTick = 0
+local lastUiTick = 0
+local lastCachePrune = 0
+local visualRanked = {}
 
 RunService.RenderStepped:Connect(function(dt)
-	camera = workspace.CurrentCamera or camera
+	local now = os.clock()
 
-	if locked and target and target.Parent then
-		local humanoid = target.Parent:FindFirstChildOfClass("Humanoid")
-		if humanoid and humanoid.Health > 0 then
-			local aimPos = target.Position
-			if mouseShooting and SETTINGS.chanceEnabled then
-				local owner = Players:GetPlayerFromCharacter(target.Parent)
-				local hit, missOffsetVec = rollShotOutcome(owner)
-				if not hit then
-					aimPos = aimPos + missOffsetVec
-				end
-				setShotRollStatus(hit and "Shot Roll: HIT" or "Shot Roll: MISS (OFFSET)", hit)
-			elseif not mouseShooting then
-				setShotRollStatus(string.format("Shot Roll: %d%% READY", SETTINGS.hitChance), nil)
+	if now - lastCachePrune > 2 then
+		lastCachePrune = now
+		for k, entry in pairs(shotRollCache) do
+			if (now - entry.tick) > 1 then
+				shotRollCache[k] = nil
 			end
-
-			local desired = CFrame.new(camera.CFrame.Position, aimPos)
-			if SETTINGS.smoothingEnabled then
-				local alpha = math.clamp(1 - math.pow(SETTINGS.smoothing, dt * 60), 0.02, 1)
-				camera.CFrame = camera.CFrame:Lerp(desired, alpha)
-			else
-				camera.CFrame = desired
-			end
-		else
-			clearLock("OFF")
 		end
-	elseif locked then
-		clearLock("OFF")
 	end
 
-	-- Tracer: Beam directly onto target's HumanoidRootPart attachment
-	local tQuery = trim(tracerFilterText)
-	if not SETTINGS.tracerEnabled then
-		clearTracerBeam()
-		setTracerStatus("Tracer: OFF", false)
-	elseif tQuery == "" then
-		clearTracerBeam()
-		setTracerStatus("Tracer: NONE", false)
-	else
-		local matched = findPlayerByPartialName(tQuery)
-		local char = matched and matched.Character
+	-- Targeting for Chams/Tracers ignores whitelist so visuals always track nearest targets
+	if (now - lastScanTick) >= 0.066 then
+		lastScanTick = now
+		visualRanked = getRankedPlayers(math.max(1, SETTINGS.multiTargetCount), false)
+		table.clear(targetedPlayers)
+		for _, entry in ipairs(visualRanked) do
+			table.insert(targetedPlayers, entry.player)
+		end
+		syncChams(targetedPlayers, hasWeaponEquipped())
+	end
+
+	if locked then
+		local lockCandidates = getRankedPlayers(1, true)
+		local char = lockTarget and lockTarget.Parent
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if not matched or not char or not hum or hum.Health <= 0 then
-			clearTracerBeam()
-			setTracerStatus(matched and ("Tracer: " .. matched.Name .. " (DEAD)") or "Tracer: NOT FOUND", false)
-		else
-			updateWorldTracer(char)
-			setTracerStatus(SETTINGS.showTracerName and ("Tracer: -> " .. matched.Name) or "Tracer: ACTIVE", true)
+		local owner = char and Players:GetPlayerFromCharacter(char)
+		if not char or not hum or hum.Health <= 0 or (owner and not isWhitelisted(owner)) then
+			lockTarget = lockCandidates[1] and lockCandidates[1].part or nil
+			char = lockTarget and lockTarget.Parent
+			owner = char and Players:GetPlayerFromCharacter(char)
+		end
+		if owner then
+			lastLockedPlayer = owner
+		end
+
+		local cam = workspace.CurrentCamera
+		if lockTarget and cam then
+			local _, missOffset = rollShotOutcome(owner)
+			local aimPos = lockTarget.Position + missOffset
+			local targetCF = CFrame.lookAt(cam.CFrame.Position, aimPos)
+			if SETTINGS.smoothingEnabled then
+				cam.CFrame = cam.CFrame:Lerp(targetCF, math.clamp(SETTINGS.smoothing * dt * 60, 0, 1))
+			else
+				cam.CFrame = targetCF
+			end
 		end
 	end
 
-	-- ESP: Highlight + SelectionBox + BillboardGui + Bone Beams parented to the character
-	local eQuery = trim(espFilterText)
-	if not SETTINGS.espEnabled or eQuery == "" then
-		clearEspRig()
-		setEspStatus(SETTINGS.espEnabled and "ESP: NONE" or "ESP: OFF", false)
-	else
-		local matchedEsp = findPlayerByPartialName(eQuery)
-		if matchedEsp then
-			updateHumanoidEsp(matchedEsp)
-			setEspStatus("ESP: " .. matchedEsp.Name, true)
-		else
-			clearEspRig()
-			setEspStatus("ESP: NOT FOUND", false)
-		end
+	-- Tracer follows targeting (visualRanked), not whitelist
+	local activeChar = (visualRanked[1] and visualRanked[1].player.Character) or nil
+	updateWorldTracer(activeChar)
+
+	if ui and (now - lastUiTick) >= 0.1 then
+		lastUiTick = now
+		local lockName = (lockTarget and lockTarget.Parent) and lockTarget.Parent.Name or nil
+		local lastName = lastLockedPlayer and lastLockedPlayer.Name or nil
+		ui.updateHud(locked, lockName, #targetedPlayers, lastName)
 	end
 end)
-
-if statusGui then
-	statusGui.Destroying:Connect(function()
-		locked = false
-		target = nil
-		clearEspRig()
-		clearTracerBeam()
-		tracerFolder:Destroy()
-	end)
-end
