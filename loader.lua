@@ -37,7 +37,7 @@ local LocalPlayer = Players.LocalPlayer
 
 local function fromUrl(url: string)
 	return function()
-		loadstring(game:HttpGet(url))()
+		loadstring(:HttpGet(url))()
 	end
 end
 
@@ -487,7 +487,7 @@ openConfirm = function(gui: ScreenGui, gameName: string, matchKind: string?, loa
 	makeLabel(frame, {
 		Size = UDim2.new(1, -20, 0, 104),
 		Position = UDim2.fromOffset(10, 42),
-		Text = string.format("Are you sure you want to execute for the game (%s)%s?\n\nSome scripts are made by us, others are third-party.\n\nExplore universal scripts?", gameName, matchNote),
+		Text = string.format("Are you sure you want to execute for the game %s%s?\n\nSome scripts are made by us, others are third-party.\n\nExplore universal scripts?", gameName, matchNote),
 		TextColor3 = THEME.Muted,
 		TextSize = 12,
 		TextWrapped = true,
