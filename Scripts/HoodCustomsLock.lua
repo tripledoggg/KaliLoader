@@ -39,8 +39,10 @@ local SETTINGS = {
 	whitelistEntries = {} :: { string },
 	multiTargetCount = 3,
 	chamEnabled = false,
+	chamFilter = "",
 	chamColor = COLOR_PRESETS[2].color,
 	tracerEnabled = false,
+	tracerFilter = "",
 	tracerColor = COLOR_PRESETS[1].color,
 	tracerWidth = 0.08,
 	tracerFromCenter = false,
@@ -66,6 +68,10 @@ sharedRayParams.FilterType = Enum.RaycastFilterType.Exclude
 sharedRayParams.IgnoreWater = true
 local rayFilterList: { Instance } = {}
 
+local function trim(s: string): string
+	return s:match("^%s*(.-)%s*$") or ""
+end
+
 local function parseWhitelist(raw: string): { string }
 	local out = {}
 	local seen = {}
@@ -90,6 +96,23 @@ local function isWhitelisted(p: Player): boolean
 		end
 	end
 	return false
+end
+
+local function matchPlayersByFilter(rawFilter: string): { Player }
+	local q = string.lower(trim(rawFilter))
+	if q == "" then
+		return {}
+	end
+	local matches = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p == player then continue end
+		local nameLower = string.lower(p.Name)
+		local dispLower = string.lower(p.DisplayName)
+		if nameLower == q or string.find(nameLower, q, 1, true) or string.find(dispLower, q, 1, true) then
+			table.insert(matches, p)
+		end
+	end
+	return matches
 end
 
 local function hasWeaponEquipped(): boolean
@@ -173,7 +196,7 @@ local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	end)
 end
 
--- World tracer (direct line from origin/player to each targeted player; supports multi-target)
+-- World tracer
 local existingFolder = workspace:FindFirstChild("AimlockWorldTracers")
 if existingFolder then existingFolder:Destroy() end
 
@@ -416,7 +439,6 @@ local function isVisible(cam: Camera, myChar: Model?, targetPart: BasePart): boo
 	return workspace:Raycast(cam.CFrame.Position, dir, sharedRayParams) == nil
 end
 
--- Lock candidate selection: cursor proximity + optional whitelist
 local function getLockCandidates(maxCount: number, enforceWhitelist: boolean): { { player: Player, part: BasePart, dist: number } }
 	local cam = workspace.CurrentCamera
 	if not cam then return {} end
@@ -456,7 +478,6 @@ local function getLockCandidates(maxCount: number, enforceWhitelist: boolean): {
 	return out
 end
 
--- Targeting list for ESP/Chams + Tracers: 3D world-distance targeting (NO cursor/screen check, NO whitelist)
 local function getTargetingPlayers(maxCount: number): { Player }
 	local myChar = player.Character
 	local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Head")) :: BasePart?
@@ -533,7 +554,6 @@ local function createPanelUi()
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = parent
 
-	-- Compact HUD pill
 	local miniBox = Instance.new("Frame")
 	miniBox.Size = UDim2.fromOffset(236, 70)
 	miniBox.Position = UDim2.fromOffset(18, 18)
@@ -588,7 +608,6 @@ local function createPanelUi()
 	miniBind.Text = string.format("[%s] Lock   [%s] Toggle", LOCK_KEY.Name, HIDE_KEY.Name)
 	miniBind.Parent = miniBox
 
-	-- Main panel (grows downward from top-left)
 	local FULL_SIZE = UDim2.fromOffset(660, 410)
 	local HEADER_HEIGHT = 38
 
@@ -834,6 +853,50 @@ local function createPanelUi()
 		plus.MouseButton1Click:Connect(function() adjust(step) end)
 	end
 
+	local function addFilterRow(parentFrame: GuiObject, placeholder: string, onChanged: (string) -> ())
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -8, 0, 38)
+		row.BackgroundColor3 = THEME.RowBg
+		row.BorderColor3 = THEME.Border
+		row.BorderSizePixel = 1
+		row.Parent = parentFrame
+
+		local box = Instance.new("TextBox")
+		box.Size = UDim2.new(1, -68, 1, -8)
+		box.Position = UDim2.fromOffset(8, 4)
+		box.BackgroundColor3 = THEME.SidebarBg
+		box.BorderSizePixel = 0
+		box.ClearTextOnFocus = false
+		box.Font = Enum.Font.Gotham
+		box.TextSize = 11
+		box.TextColor3 = THEME.Text
+		box.PlaceholderText = placeholder
+		box.PlaceholderColor3 = THEME.Muted
+		box.Text = ""
+		box.Active = true
+		box.Parent = row
+
+		local clearBtn = Instance.new("TextButton")
+		clearBtn.Size = UDim2.fromOffset(52, 30)
+		clearBtn.Position = UDim2.new(1, -56, 0.5, -15)
+		clearBtn.BackgroundColor3 = THEME.SidebarBg
+		clearBtn.BorderColor3 = THEME.Border
+		clearBtn.BorderSizePixel = 1
+		clearBtn.Font = Enum.Font.GothamBold
+		clearBtn.TextSize = 10
+		clearBtn.TextColor3 = THEME.Muted
+		clearBtn.Text = "CLEAR"
+		clearBtn.Parent = row
+
+		box:GetPropertyChangedSignal("Text"):Connect(function()
+			onChanged(box.Text)
+		end)
+		clearBtn.MouseButton1Click:Connect(function()
+			box.Text = ""
+			onChanged("")
+		end)
+	end
+
 	-- COMBAT TAB
 	local combatTab = tabFrames.COMBAT
 	addCheckRow(combatTab, "Smoothing", SETTINGS.smoothingEnabled, function(v) SETTINGS.smoothingEnabled = v end)
@@ -985,12 +1048,14 @@ local function createPanelUi()
 	-- VISUALS TAB
 	local visTab = tabFrames.VISUALS
 	addCheckRow(visTab, "Tracer Beam", SETTINGS.tracerEnabled, function(v) SETTINGS.tracerEnabled = v; if not v then clearTracerBeams() end end)
+	addFilterRow(visTab, "Tracer username (required when set)...", function(t) SETTINGS.tracerFilter = t end)
 	addStepperRow(visTab, "Beam Width", 0.02, 0.40, 0.02, SETTINGS.tracerWidth, "%.2f", function(v) SETTINGS.tracerWidth = v end)
 	addCheckRow(visTab, "Origin Center", SETTINGS.tracerFromCenter, function(v) SETTINGS.tracerFromCenter = v end)
 
 	-- CHAMS TAB
 	local chamTab = tabFrames.CHAMS
 	addCheckRow(chamTab, "Player Chams", SETTINGS.chamEnabled, function(v) SETTINGS.chamEnabled = v; if not v then clearAllChams() end end)
+	addFilterRow(chamTab, "Cham username (required when set)...", function(t) SETTINGS.chamFilter = t end)
 
 	-- THEMES TAB
 	local themeTab = tabFrames.THEMES
@@ -1137,15 +1202,27 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Targeting list for Chams/ESP + Tracers: 3D world distance, independent of cursor and whitelist
 	if (now - lastScanTick) >= 0.066 then
 		lastScanTick = now
 		targetedPlayers = getTargetingPlayers(math.max(1, SETTINGS.multiTargetCount))
-		syncChams(targetedPlayers, hasWeaponEquipped())
-		syncWorldTracers(targetedPlayers)
+
+		local weaponActive = hasWeaponEquipped()
+
+		-- If a username filter is entered for Chams/ESP, ONLY draw on those matched players
+		if trim(SETTINGS.chamFilter) ~= "" then
+			syncChams(matchPlayersByFilter(SETTINGS.chamFilter), weaponActive)
+		else
+			syncChams(targetedPlayers, weaponActive)
+		end
+
+		-- If a username filter is entered for Tracers, ONLY draw on those matched players
+		if trim(SETTINGS.tracerFilter) ~= "" then
+			syncWorldTracers(matchPlayersByFilter(SETTINGS.tracerFilter))
+		else
+			syncWorldTracers(targetedPlayers)
+		end
 	end
 
-	-- Lock uses cursor proximity (and whitelist when enabled)
 	if locked then
 		local lockCandidates = getLockCandidates(1, true)
 		local char = lockTarget and lockTarget.Parent
