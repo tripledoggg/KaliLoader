@@ -46,6 +46,7 @@ local SETTINGS = {
 	tracerColor = COLOR_PRESETS[1].color,
 	tracerWidth = 0.08,
 	tracerFromCenter = false,
+	tracerSmoothing = 0.35,
 }
 
 local THEME = {
@@ -196,7 +197,7 @@ local function makeDraggable(dragHandle: GuiObject, targetFrame: GuiObject)
 	end)
 end
 
--- World tracer
+-- World tracer (per-frame origin + smoothed end-anchor so beams never skip)
 local existingFolder = workspace:FindFirstChild("AimlockWorldTracers")
 if existingFolder then existingFolder:Destroy() end
 
@@ -219,13 +220,23 @@ local originAttachment = Instance.new("Attachment")
 originAttachment.Name = "OriginAtt"
 originAttachment.Parent = originPart
 
-local tracerLines: { [Player]: { beam: Beam, att: Attachment?, char: Model?, color: Color3?, width: number? } } = {}
+local tracerLines: {
+	[Player]: {
+		beam: Beam,
+		endPart: Part,
+		endAtt: Attachment,
+		char: Model?,
+		color: Color3?,
+		width: number?,
+		hasPos: boolean,
+	},
+} = {}
 
 local function removeTracerLine(p: Player)
 	local entry = tracerLines[p]
 	if not entry then return end
 	if entry.beam then entry.beam:Destroy() end
-	if entry.att and entry.att.Parent then entry.att:Destroy() end
+	if entry.endPart then entry.endPart:Destroy() end
 	tracerLines[p] = nil
 end
 
@@ -235,14 +246,15 @@ local function clearTracerBeams()
 	end
 end
 
-local function syncWorldTracers(targets: { Player })
+local function stepWorldTracers(targets: { Player }, dt: number)
 	if not SETTINGS.tracerEnabled or #targets == 0 then
-		clearTracerBeams()
+		if next(tracerLines) ~= nil then
+			clearTracerBeams()
+		end
 		return
 	end
 	local cam = workspace.CurrentCamera
 	if not cam then
-		clearTracerBeams()
 		return
 	end
 
@@ -266,6 +278,8 @@ local function syncWorldTracers(targets: { Player })
 	local ray = cam:ViewportPointToRay(screenOrigin.X, screenOrigin.Y)
 	originPart.CFrame = CFrame.new(ray.Origin + ray.Direction * 1.5)
 
+	local alpha = math.clamp(SETTINGS.tracerSmoothing * dt * 60, 0.15, 1)
+
 	for _, p in ipairs(targets) do
 		local char = p.Character
 		local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")) :: BasePart?
@@ -274,14 +288,26 @@ local function syncWorldTracers(targets: { Player })
 
 		local entry = tracerLines[p]
 		if not entry then
-			local att = Instance.new("Attachment")
-			att.Name = "AimlockTracerAtt"
-			att.Parent = root
+			local endPart = Instance.new("Part")
+			endPart.Name = "TracerEndPart"
+			endPart.Size = Vector3.new(0.1, 0.1, 0.1)
+			endPart.Transparency = 1
+			endPart.Anchored = true
+			endPart.CanCollide = false
+			endPart.CanQuery = false
+			endPart.CanTouch = false
+			endPart.CastShadow = false
+			endPart.CFrame = root.CFrame
+			endPart.Parent = tracerFolder
+
+			local endAtt = Instance.new("Attachment")
+			endAtt.Name = "EndAtt"
+			endAtt.Parent = endPart
 
 			local beam = Instance.new("Beam")
 			beam.Name = "TracerBeam"
 			beam.Attachment0 = originAttachment
-			beam.Attachment1 = att
+			beam.Attachment1 = endAtt
 			beam.FaceCamera = true
 			beam.LightEmission = 1
 			beam.LightInfluence = 0
@@ -293,21 +319,20 @@ local function syncWorldTracers(targets: { Player })
 
 			entry = {
 				beam = beam,
-				att = att,
+				endPart = endPart,
+				endAtt = endAtt,
 				char = char,
 				color = SETTINGS.tracerColor,
 				width = SETTINGS.tracerWidth,
+				hasPos = true,
 			}
 			tracerLines[p] = entry
 		else
-			if not entry.att or entry.att.Parent ~= root then
-				if entry.att and entry.att.Parent then entry.att:Destroy() end
-				local att = Instance.new("Attachment")
-				att.Name = "AimlockTracerAtt"
-				att.Parent = root
-				entry.att = att
-				entry.beam.Attachment1 = att
-			end
+			local currentPos = entry.endPart.Position
+			local targetPos = root.Position
+			local nextPos = currentPos:Lerp(targetPos, alpha)
+			entry.endPart.CFrame = CFrame.new(nextPos)
+
 			if entry.color ~= SETTINGS.tracerColor then
 				entry.color = SETTINGS.tracerColor
 				entry.beam.Color = ColorSequence.new(SETTINGS.tracerColor)
@@ -1049,6 +1074,7 @@ local function createPanelUi()
 	local visTab = tabFrames.VISUALS
 	addCheckRow(visTab, "Tracer Beam", SETTINGS.tracerEnabled, function(v) SETTINGS.tracerEnabled = v; if not v then clearTracerBeams() end end)
 	addFilterRow(visTab, "Tracer username (required when set)...", function(t) SETTINGS.tracerFilter = t end)
+	addStepperRow(visTab, "Tracer Smooth", 0.05, 1.00, 0.05, SETTINGS.tracerSmoothing, "%.2f", function(v) SETTINGS.tracerSmoothing = v end)
 	addStepperRow(visTab, "Beam Width", 0.02, 0.40, 0.02, SETTINGS.tracerWidth, "%.2f", function(v) SETTINGS.tracerWidth = v end)
 	addCheckRow(visTab, "Origin Center", SETTINGS.tracerFromCenter, function(v) SETTINGS.tracerFromCenter = v end)
 
@@ -1189,6 +1215,7 @@ end)
 local lastScanTick = 0
 local lastUiTick = 0
 local lastCachePrune = 0
+local activeTracerTargets: { Player } = {}
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
@@ -1202,26 +1229,26 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	if (now - lastScanTick) >= 0.066 then
+	-- Fast targeting & cham refresh (~30 Hz), while tracers update every single frame
+	if (now - lastScanTick) >= 0.033 then
 		lastScanTick = now
 		targetedPlayers = getTargetingPlayers(math.max(1, SETTINGS.multiTargetCount))
 
 		local weaponActive = hasWeaponEquipped()
-
-		-- If a username filter is entered for Chams/ESP, ONLY draw on those matched players
 		if trim(SETTINGS.chamFilter) ~= "" then
 			syncChams(matchPlayersByFilter(SETTINGS.chamFilter), weaponActive)
 		else
 			syncChams(targetedPlayers, weaponActive)
 		end
 
-		-- If a username filter is entered for Tracers, ONLY draw on those matched players
 		if trim(SETTINGS.tracerFilter) ~= "" then
-			syncWorldTracers(matchPlayersByFilter(SETTINGS.tracerFilter))
+			activeTracerTargets = matchPlayersByFilter(SETTINGS.tracerFilter)
 		else
-			syncWorldTracers(targetedPlayers)
+			activeTracerTargets = targetedPlayers
 		end
 	end
+
+	stepWorldTracers(activeTracerTargets, dt)
 
 	if locked then
 		local lockCandidates = getLockCandidates(1, true)
