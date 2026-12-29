@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
 local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
+local BLACKLIST_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Extra/blacklist.txt"
 local usernamecode = "maternal"
 
 local PROFILE_URL = "https://guns.lol/" .. usernamecode
@@ -58,6 +59,49 @@ local function httpGet(url: string): string
 	end
 
 	error(tostring(result))
+end
+
+local function trim(s: string): string
+	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function checkBlacklist(targetUsername: string): (boolean, string?)
+	if type(BLACKLIST_URL) ~= "string" or BLACKLIST_URL == "" or BLACKLIST_URL:find("YOUR_USER", 1, true) then
+		return false, nil
+	end
+
+	local ok, body = pcall(function()
+		return httpGet(BLACKLIST_URL)
+	end)
+	if not ok or type(body) ~= "string" or body == "" then
+		warn("[ego's launcher] Failed to fetch blacklist.txt; skipping blacklist check.")
+		return false, nil
+	end
+
+	local normalizedTarget = string.lower(trim(targetUsername))
+	body = body:gsub("\r\n", "\n"):gsub("\r", "\n")
+
+	for line in body:gmatch("[^\n]+") do
+		local cleanLine = trim(line)
+		if cleanLine ~= "" and not cleanLine:match("^#") then
+			local colonPos = cleanLine:find(":", 1, true)
+			local entryUser, entryReason
+
+			if colonPos then
+				entryUser = trim(cleanLine:sub(1, colonPos - 1))
+				entryReason = trim(cleanLine:sub(colonPos + 1))
+			else
+				entryUser = cleanLine
+				entryReason = "No reason provided"
+			end
+
+			if string.lower(entryUser) == normalizedTarget then
+				return true, (entryReason ~= "" and entryReason or "No reason provided")
+			end
+		end
+	end
+
+	return false, nil
 end
 
 local function fromUrl(url: string)
@@ -355,6 +399,25 @@ local function createCard(gui: ScreenGui, tag: string, width: number, height: nu
 	return frame
 end
 
+local function openBlacklisted(gui: ScreenGui, reason: string)
+	local width, height = 356, 196
+	local frame = createCard(gui, "blocked", width, height)
+
+	makeLabel(frame, {
+		Size = UDim2.new(1, -20, 0, 96),
+		Position = UDim2.fromOffset(10, 42),
+		Text = string.format("you cant use this script you are blacklisted\n\nReason: %s", reason),
+		TextColor3 = THEME.Text,
+		TextSize = 12,
+		TextWrapped = true,
+	})
+
+	local closeBtn = makeButton(frame, "Close", THEME.SecondaryBg, THEME.Text, UDim2.new(1, -24, 0, 32), UDim2.fromOffset(12, height - 44), true)
+	closeBtn.MouseButton1Click:Connect(function()
+		gui:Destroy()
+	end)
+end
+
 local openConfirm, openUnsupported, openUniversalPrompt, openUniversalBrowser, openDiscordPrompt
 
 openDiscordPrompt = function(gui: ScreenGui, backFn: () -> ())
@@ -535,15 +598,20 @@ gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = parent
 
-local entry, matchKind = findGameEntry(game.PlaceId, game.GameId)
-if entry then
-	local runner = getRunner(entry)
-	if runner then
-		local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
-		openConfirm(gui, gameName, matchKind, runner)
+local isBlacklisted, blacklistReason = checkBlacklist(LocalPlayer.Name)
+if isBlacklisted then
+	openBlacklisted(gui, blacklistReason or "No reason provided")
+else
+	local entry, matchKind = findGameEntry(game.PlaceId, game.GameId)
+	if entry then
+		local runner = getRunner(entry)
+		if runner then
+			local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
+			openConfirm(gui, gameName, matchKind, runner)
+		else
+			openUnsupported(gui)
+		end
 	else
 		openUnsupported(gui)
 	end
-else
-	openUnsupported(gui)
 end
