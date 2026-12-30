@@ -15,7 +15,9 @@ Paste the snippet below into your executor and run it while in-game:
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua"))()
 ```
-
+```Loadstring to Script
+loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua"))()
+```
 ---
 
 ## Updates
