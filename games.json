@@ -47,6 +47,12 @@
       "placeIds": [128119795963270],
       "universeIds": [],
       "scriptUrl": "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/AnimeWareCracked.lua"
-    }
+    },
+    {
+      "name": "Snipe For Animals",
+      "placeIds": [134649509355224, 132077119050686],
+      "universeIds": [],
+      "scriptUrl": "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/snipeforanimals.lua"
+    },
   ]
 }
