@@ -29,7 +29,7 @@ local function openWebsite(url: string)
 	pcall(function()
 		StarterGui:SetCore("SendNotification", {
 			Title = copied and "Link Copied" or "Open Manually",
-			Text = copied and ("Copied to clipboard: " .. url) or ("Visit: " .. url),
+			Text = copied and ("visit the site we copied to your clipboard") or ("Visit the site we copied to your clipboard"),
 			Duration = 6,
 		})
 	end)
