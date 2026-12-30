@@ -1,10 +1,9 @@
-# KaliLoader About And Credits
+# KaliLoader — About and Credits
 
-> Lightweight Roblox script loader for **KaliLoader** execute directly via `loadstring` with minimal overhead.  
+> A lightweight Roblox script loader executed directly via `loadstring` with minimal overhead.  
 > Made by **@ego** after realizing 30+ separate script tabs get cluttered and make it hard to find the right game.  
-> Join our Discord (link in the script source code) and open a ticket if you want a new game added to the launcher.  
-> Our Discord includes our other scripts and more information about us.
-> this is made so you can just jump into a game run a single script for your games and instantly get a script related
+> Designed so you can jump into a game, run a single script, and instantly load what you need.  
+> Join our Discord (link in the script source code) to view our other scripts, learn more about us, or open a ticket to request a new game.
 
 ---
 
@@ -12,16 +11,22 @@
 
 Paste the snippet below into your executor and run it while in-game:
 
+### Launcher
+
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua"))()
+loadstring(game:HttpGet("[https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua](https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua)"))()
 ```
-```Loadstring to Script
-loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua"))()
+
+### Loadstring to Script
+
+```lua
+loadstring(game:HttpGet("[https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua](https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua)"))()
 ```
+
 ---
 
 ## Updates
 
-- made KaliLoader public for others to use
+- Made KaliLoader public for others to use.
 - Added new games.
-- Working on a `games list.txt` file so you can easily see what games are supported.
+- Working on a `games list.txt` file so you can easily see which games are supported.
