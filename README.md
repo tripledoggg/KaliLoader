@@ -14,13 +14,13 @@ Paste the snippet below into your executor and run it while in-game:
 ### Launcher
 
 ```lua
-loadstring(game:HttpGet("[https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua](https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua)"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/loader.lua"))()
 ```
 
 ### Loadstring to Script
 
 ```lua
-loadstring(game:HttpGet("[https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua](https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua)"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/CrackingTools/LoadstringToScript.lua"))()
 ```
 
 ---
