@@ -11,9 +11,9 @@ local UserInputService = game:GetService("UserInputService")
 local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
 local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
 local BLACKLIST_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Extra/blacklist.txt"
-local usernamecode = "8062555324"
+local usernamecode = "maternal"
 
-local PROFILE_URL = "https://www.roblox.com/gift-robux?user=8062555324" .. usernamecode
+local PROFILE_URL = "https://guns.lol/" .. usernamecode
 
 local function copyClipboard(text: string): boolean
 	local fn = setclipboard or toclipboard or set_clipboard
