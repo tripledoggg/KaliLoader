@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local DISCORD_INVITE = "https://discord.gg/DmrXTtw9UK"
+local DONATE_URL = "https://www.roblox.com/gift-robux?user=8062555324"
 local GAMES_JSON_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/games.json"
 local BLACKLIST_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Extra/blacklist.txt"
 local usernamecode = "maternal"
@@ -20,7 +21,27 @@ local function copyClipboard(text: string): boolean
 	if type(fn) ~= "function" then
 		return false
 	end
-	return pcall(fn, text)
+	local ok, res = pcall(fn, text)
+	return ok and (res ~= false)
+end
+
+local function tryOpenExternalUrl(url: string): (boolean, string?)
+	local candidates = {
+		{ name = "openurl", fn = rawget(_G, "openurl") or openurl },
+		{ name = "open_url", fn = rawget(_G, "open_url") or open_url },
+		{ name = "OpenBrowser", fn = rawget(_G, "OpenBrowser") or OpenBrowser },
+	}
+
+	for _, entry in ipairs(candidates) do
+		if type(entry.fn) == "function" then
+			local ok = pcall(entry.fn, url)
+			if ok then
+				return true, "Attempted external open via " .. entry.name
+			end
+		end
+	end
+
+	return false, "External browser launch is not supported in this client"
 end
 
 local function openWebsite(url: string)
@@ -418,7 +439,64 @@ local function openBlacklisted(gui: ScreenGui, reason: string)
 	end)
 end
 
+local openDonatePrompt, openDonateResult
 local openConfirm, openUnsupported, openUniversalPrompt, openUniversalBrowser, openDiscordPrompt
+
+openDonateResult = function(gui: ScreenGui, copied: boolean, opened: boolean, openNote: string?, continueFn: () -> ())
+	local width, height = 364, 226
+	local frame = createCard(gui, "donate", width, height)
+
+	local lines = {}
+	if copied then
+		table.insert(lines, "Copied URL to clipboard:")
+	else
+		table.insert(lines, "Could not copy URL automatically:")
+	end
+	table.insert(lines, DONATE_URL)
+	table.insert(lines, "")
+	if opened then
+		table.insert(lines, "Status: " .. (openNote or "Attempted to open in browser."))
+	else
+		table.insert(lines, "Status: " .. (openNote or "Could not open browser from Roblox.") .. " Paste the link in your browser.")
+	end
+
+	makeLabel(frame, {
+		Size = UDim2.new(1, -20, 0, 128),
+		Position = UDim2.fromOffset(10, 42),
+		Text = table.concat(lines, "\n"),
+		TextColor3 = THEME.Muted,
+		TextSize = 11,
+		TextWrapped = true,
+	})
+
+	local okBtn = makeButton(frame, "OK", THEME.Accent, THEME.AccentText, UDim2.new(1, -24, 0, 34), UDim2.fromOffset(12, height - 48), true, 14)
+	okBtn.MouseButton1Click:Connect(continueFn)
+end
+
+openDonatePrompt = function(gui: ScreenGui, continueFn: () -> ())
+	local width, height = 364, 172
+	local frame = createCard(gui, "donate", width, height)
+
+	makeLabel(frame, {
+		Size = UDim2.new(1, -20, 0, 56),
+		Position = UDim2.fromOffset(10, 48),
+		Text = "Would you like to donate?",
+		TextColor3 = THEME.Muted,
+		TextSize = 13,
+		TextWrapped = true,
+	})
+
+	local yesBtn = makeButton(frame, "Yes", THEME.Accent, THEME.AccentText, UDim2.new(0.5, -18, 0, 34), UDim2.fromOffset(12, height - 48), true, 14)
+	local noBtn  = makeButton(frame, "No", THEME.SecondaryBg, THEME.Text, UDim2.new(0.5, -18, 0, 34), UDim2.new(0.5, 6, 0, height - 48), true, 14)
+
+	yesBtn.MouseButton1Click:Connect(function()
+		local copied = copyClipboard(DONATE_URL)
+		local opened, openNote = tryOpenExternalUrl(DONATE_URL)
+		openDonateResult(gui, copied, opened, openNote, continueFn)
+	end)
+
+	noBtn.MouseButton1Click:Connect(continueFn)
+end
 
 openDiscordPrompt = function(gui: ScreenGui, backFn: () -> ())
 	local width, height = 340, 192
@@ -598,20 +676,24 @@ gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = parent
 
-local isBlacklisted, blacklistReason = checkBlacklist(LocalPlayer.Name)
-if isBlacklisted then
-	openBlacklisted(gui, blacklistReason or "No reason provided")
-else
-	local entry, matchKind = findGameEntry(game.PlaceId, game.GameId)
-	if entry then
-		local runner = getRunner(entry)
-		if runner then
-			local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
-			openConfirm(gui, gameName, matchKind, runner)
+local function startLoaderFlow()
+	local isBlacklisted, blacklistReason = checkBlacklist(LocalPlayer.Name)
+	if isBlacklisted then
+		openBlacklisted(gui, blacklistReason or "No reason provided")
+	else
+		local entry, matchKind = findGameEntry(game.PlaceId, game.GameId)
+		if entry then
+			local runner = getRunner(entry)
+			if runner then
+				local gameName = (type(entry.name) == "string" and entry.name ~= "") and entry.name or tostring(game.PlaceId)
+				openConfirm(gui, gameName, matchKind, runner)
+			else
+				openUnsupported(gui)
+			end
 		else
 			openUnsupported(gui)
 		end
-	else
-		openUnsupported(gui)
 	end
 end
+
+openDonatePrompt(gui, startLoaderFlow)
