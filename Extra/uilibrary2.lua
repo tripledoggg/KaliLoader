@@ -1,9 +1,9 @@
 --[[
-	Lumen UI Library
+	AURA UI Library
 	─────────────────────────────────────────────────────────────
-    local Lumen = require(game:GetService("ReplicatedStorage"):WaitForChild("Lumen"))
+    local AURA = require(game:GetService("ReplicatedStorage"):WaitForChild("AURA"))
 
-	local Window = Lumen:CreateWindow({
+	local Window = AURA:CreateWindow({
 		Title    = "Skyline",
 		SubTitle = "v1.0",
 		Keybind  = Enum.KeyCode.RightShift,   -- show / hide
@@ -67,7 +67,7 @@ local DefaultTheme = {
 	Danger     = Color3.fromRGB(248, 113, 113),
 }
 
-local Lumen = { Version = "1.1.0" }
+local AURA = { Version = "1.1.0" }
 
 -- ════════════════════════════════════════════════════════════
 --  Helpers
@@ -122,7 +122,7 @@ end
 local function fire(callback, ...)
 	if not callback then return end
 	local ok, err = pcall(callback, ...)
-	if not ok then warn("[Lumen] callback error: " .. tostring(err)) end
+	if not ok then warn("[AURA] callback error: " .. tostring(err)) end
 end
 
 local function isPointer(input)
@@ -151,7 +151,7 @@ end
 -- ════════════════════════════════════════════════════════════
 --  Notifications
 -- ════════════════════════════════════════════════════════════
-function Lumen:Notify(o)
+function AURA:Notify(o)
 	o = o or {}
 	local T        = self._theme or DefaultTheme
 	local title    = o.Title or "Notice"
@@ -160,7 +160,7 @@ function Lumen:Notify(o)
 
 	if not (self._notifHolder and self._notifHolder.Parent) then
 		local gui = new("ScreenGui", {
-			Name = "LumenNotifications", ResetOnSpawn = false, DisplayOrder = 1000,
+			Name = "AURANotifications", ResetOnSpawn = false, DisplayOrder = 1000,
 			IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 			Parent = getParent(),
 		})
@@ -242,7 +242,7 @@ end
 -- ════════════════════════════════════════════════════════════
 --  Window
 -- ════════════════════════════════════════════════════════════
-function Lumen:CreateWindow(opts)
+function AURA:CreateWindow(opts)
 	opts = opts or {}
 
 	local T = {}
@@ -250,7 +250,7 @@ function Lumen:CreateWindow(opts)
 	for k, v in pairs(opts.Theme or {}) do T[k] = v end
 	self._theme = T
 
-	local title     = opts.Title or "Lumen"
+	local title     = opts.Title or "AURA"
 	local subtitle  = opts.SubTitle or ""
 	local toggleKey = opts.Keybind or Enum.KeyCode.RightShift
 	local size      = opts.Size or Vector2.new(660, 430)
@@ -273,7 +273,7 @@ function Lumen:CreateWindow(opts)
 
 	-- ── Root ────────────────────────────────────────────────
 	local gui = new("ScreenGui", {
-		Name = "Lumen_" .. title, ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true,
+		Name = "AURA_" .. title, ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = getParent(opts.Parent),
 	})
 
@@ -441,7 +441,7 @@ function Lumen:CreateWindow(opts)
 	winButton("–", T.RowHover, 1, function()
 		setVisible(false)
 		if not UserInputService.TouchEnabled then
-			Lumen:Notify({
+			AURA:Notify({
 				Title = title .. " hidden", Message = "Press " .. toggleKey.Name .. " to bring it back.",
 				Type = "Info", Duration = 3,
 			})
@@ -1209,7 +1209,7 @@ function Lumen:CreateWindow(opts)
 		end
 	end
 
-	function W:Notify(o) Lumen:Notify(o) end
+	function W:Notify(o) AURA:Notify(o) end
 	function W:SetVisible(v) setVisible(v) end
 	function W:Toggle() setVisible(not visible) end
 
@@ -1223,4 +1223,4 @@ function Lumen:CreateWindow(opts)
 	return W
 end
 
-return Lumen
+return AURA
