@@ -6,7 +6,7 @@ end;
 
 getgenv().execute = true;
 
-local SCRIPT_URL = "https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/ScarySpelling.lua";
+local SCRIPT_URL = "https://raw.githubusercontent.com/tripledoggg/KaliLoader/refs/heads/main/Scripts/ScarySpelling.lua";
 
 -- variables
 local marketplace_service = game:GetService("MarketplaceService");
@@ -249,7 +249,7 @@ local input_word = function(word, force)
 end;
 
 -- config system
-local CONFIG_FOLDER = "JonasHub_AutoTyper";
+local CONFIG_FOLDER = "EgosHub_AutoTyper";
 local AUTOLOAD_FILE = CONFIG_FOLDER .. "/autoload.json";
 
 local function ensure_folder()
@@ -431,7 +431,7 @@ end;
 
 -- ui stuff
 local Window = Lumen:CreateWindow({
-    Title = "Jonas Hub",
+    Title = "Ego Hub",
     SubTitle = gamename,
     Keybind = Enum.KeyCode.LeftControl,
 });
@@ -812,7 +812,7 @@ function Window:Destroy()
 end;
 
 Window:Notify({
-    Title = "Jonas Hub",
+    Title = "Ego Hub",
     Message = "Loaded · " .. tostring(gamename) .. " · LeftControl to hide",
     Type = "Success",
     Duration = 4,
